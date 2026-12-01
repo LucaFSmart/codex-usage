@@ -23,6 +23,7 @@ from .api import (
     CodexOptionalEndpointUnavailable,
     CodexProfileStats,
     CodexProfileUnavailable,
+    CodexSubscription,
     CodexUsageData,
     ResetCredits,
 )
@@ -57,11 +58,12 @@ _LOGGER = logging.getLogger(__name__)
 
 PROFILE_UPDATE_SECONDS = 60 * 60
 PROFILE_RETRY_SECONDS = 15 * 60
+SUBSCRIPTION_UPDATE_SECONDS = 6 * 60 * 60
 
 
 @dataclass(frozen=True, slots=True)
 class CodexCoordinatorData:
-    """Combined data from the usage and optional profile endpoints."""
+    """Combined usage and optional account metadata."""
 
     usage: CodexUsageData
     profile: CodexProfileStats | None
@@ -69,6 +71,7 @@ class CodexCoordinatorData:
     refreshed_at: datetime
     reset_summary: ResetSummary | None = None
     budgets: dict[str, UsageBudget] = field(default_factory=dict)
+    subscription: CodexSubscription | None = None
 
 
 def credentials_from_entry(entry: ConfigEntry) -> CodexCredentials:
@@ -143,6 +146,9 @@ class CodexUsageCoordinator(DataUpdateCoordinator[CodexCoordinatorData]):
         self._read_retry_at: datetime | None = None
         self._usage_retry_at: datetime | None = None
         self._profile_retry_at: datetime | None = None
+        self._subscription: CodexSubscription | None = None
+        self._subscription_next_attempt = 0.0
+        self.subscription_available: bool | None = None
         discovery = entry.data.get(CONF_WORKSPACE_DISCOVERY)
         if isinstance(discovery, str):
             try:
@@ -390,6 +396,17 @@ class CodexUsageCoordinator(DataUpdateCoordinator[CodexCoordinatorData]):
                     else None
                 ),
             )
+        if (
+            now >= self._subscription_next_attempt
+            and not (self._profile_retry_at and self._profile_retry_at > refreshed_at)
+            and not (
+                self.sources["reset_details"].retry_at
+                and self.sources["reset_details"].retry_at > refreshed_at
+                and self.sources["reset_details"].error_code == "rate_limited"
+            )
+        ):
+            await self._async_update_subscription()
+
         summary = reset_summary(
             data,
             self._reset_credits,
@@ -414,7 +431,32 @@ class CodexUsageCoordinator(DataUpdateCoordinator[CodexCoordinatorData]):
             refreshed_at=refreshed_at,
             reset_summary=summary,
             budgets=budgets,
+            subscription=self._subscription,
         )
+
+    async def _async_update_subscription(self) -> None:
+        """Poll optional billing metadata without invalidating healthy usage data."""
+        now = monotonic()
+        self._subscription_next_attempt = now + SUBSCRIPTION_UPDATE_SECONDS
+        try:
+            self._subscription = await self.client.async_get_subscription(self.credentials)
+        except CodexHttpError as err:
+            self._subscription = None
+            self.subscription_available = False
+            self._subscription_next_attempt = now + max(
+                PROFILE_RETRY_SECONDS, (err.retry_at - datetime.now(UTC)).total_seconds()
+            )
+        except CodexOptionalEndpointUnavailable:
+            self._subscription = None
+            self.subscription_available = False
+        except CodexApiError:
+            # Endpoint permissions may differ from usage. Do not trigger account
+            # reauthentication or expose raw billing data in logs/diagnostics.
+            self._subscription = None
+            self.subscription_available = False
+            self._subscription_next_attempt = now + PROFILE_RETRY_SECONDS
+        else:
+            self.subscription_available = True
 
     def _persist_credentials(self, credentials: CodexCredentials) -> None:
         """Save a rotated refresh token before another request can fail."""

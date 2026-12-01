@@ -21,6 +21,7 @@ USAGE_API_URL: Final = "https://chatgpt.com/backend-api/wham/usage"
 PROFILE_API_URL: Final = "https://chatgpt.com/backend-api/wham/profiles/me"
 ACCOUNTS_API_URL: Final = "https://chatgpt.com/backend-api/wham/accounts/check"
 RESET_CREDITS_API_URL: Final = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+SUBSCRIPTIONS_API_URL: Final = "https://chatgpt.com/backend-api/subscriptions"
 
 DEFAULT_UPDATE_INTERVAL: Final = 300
 MIN_UPDATE_INTERVAL: Final = 60

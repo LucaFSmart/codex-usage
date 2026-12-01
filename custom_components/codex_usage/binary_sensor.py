@@ -62,6 +62,11 @@ BINARY_SENSORS: tuple[CodexBinarySensorDescription, ...] = (
     ),
 )
 
+SUBSCRIPTION_BINARY_SENSOR = BinarySensorEntityDescription(
+    key="subscription_auto_renew",
+    translation_key="subscription_auto_renew",
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -72,6 +77,27 @@ async def async_setup_entry(
     async_add_entities(
         CodexUsageBinarySensor(coordinator, entry, description) for description in BINARY_SENSORS
     )
+    async_add_entities([CodexSubscriptionBinarySensor(coordinator, entry)])
+
+
+class CodexSubscriptionBinarySensor(CodexUsageEntity, BinarySensorEntity):
+    """Report auto-renewal without providing subscription controls."""
+
+    entity_description = SUBSCRIPTION_BINARY_SENSOR
+
+    def __init__(self, coordinator: CodexUsageCoordinator, entry: CodexUsageConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        identity = entry.unique_id or entry.data[CONF_ACCOUNT_ID]
+        self._attr_unique_id = f"{identity}_{self.entity_description.key}"
+
+    @property
+    def is_on(self) -> bool | None:
+        subscription = self.coordinator.data.subscription
+        return subscription.will_renew if subscription else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.subscription_available is not False
 
 
 class CodexUsageBinarySensor(CodexUsageEntity, BinarySensorEntity):

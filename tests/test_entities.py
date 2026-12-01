@@ -8,21 +8,73 @@ from unittest.mock import patch
 import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 
-from custom_components.codex_usage.api import parse_usage
-from custom_components.codex_usage.binary_sensor import BINARY_SENSORS, CodexUsageBinarySensor
+from custom_components.codex_usage.api import CodexSubscription, parse_usage
+from custom_components.codex_usage.binary_sensor import (
+    BINARY_SENSORS,
+    SUBSCRIPTION_BINARY_SENSOR,
+    CodexSubscriptionBinarySensor,
+    CodexUsageBinarySensor,
+)
 from custom_components.codex_usage.const import DOMAIN
 from custom_components.codex_usage.entity import CodexUsageEntity
 from custom_components.codex_usage.monitoring import SourceState
 from custom_components.codex_usage.sensor import (
     PROFILE_SENSORS,
     SENSORS,
+    SUBSCRIPTION_SENSOR,
     CodexAdditionalLimitSensor,
+    CodexSubscriptionSensor,
     CodexUsageSensor,
     _existing_additional_keys,
     _static_sensor_descriptions,
     _weekly_pace,
     async_setup_entry,
 )
+
+
+@pytest.mark.parametrize("will_renew", [True, False, None])
+def test_subscription_entities_use_native_read_only_types_and_stable_account_ids(will_renew):
+    until = datetime(2026, 12, 31, 15, 57, 37, tzinfo=UTC)
+    coordinator = SimpleNamespace(
+        last_update_success=True,
+        subscription_available=True,
+        data=SimpleNamespace(subscription=CodexSubscription(until, will_renew)),
+    )
+    entry = SimpleNamespace(unique_id="account:user", data={}, title="Account")
+    sensor = CodexSubscriptionSensor(coordinator, entry)
+    binary_sensor = CodexSubscriptionBinarySensor(coordinator, entry)
+    assert sensor.unique_id == "account:user_subscription_active_until"
+    assert binary_sensor.unique_id == "account:user_subscription_auto_renew"
+    assert sensor.native_value == until
+    assert binary_sensor.is_on is will_renew
+    assert sensor.available and binary_sensor.available
+    assert sensor.device_info == binary_sensor.device_info
+    assert sensor.has_entity_name and binary_sensor.has_entity_name
+    assert SUBSCRIPTION_SENSOR.device_class is SensorDeviceClass.TIMESTAMP
+    assert SUBSCRIPTION_SENSOR.state_class is None
+    assert SUBSCRIPTION_SENSOR.native_unit_of_measurement is None
+    assert SUBSCRIPTION_BINARY_SENSOR.device_class is None
+
+
+@pytest.mark.parametrize(
+    ("usage_available", "subscription_available", "expected_available"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+def test_subscription_missing_values_are_unknown_and_failures_are_unavailable(
+    usage_available, subscription_available, expected_available
+):
+    coordinator = SimpleNamespace(
+        last_update_success=usage_available,
+        subscription_available=subscription_available,
+        data=SimpleNamespace(subscription=None),
+    )
+    entry = SimpleNamespace(unique_id="account:user", data={}, title="Account")
+    sensor = CodexSubscriptionSensor(coordinator, entry)
+    binary_sensor = CodexSubscriptionBinarySensor(coordinator, entry)
+    assert sensor.native_value is None
+    assert binary_sensor.is_on is None
+    assert sensor.available is expected_available
+    assert binary_sensor.available is expected_available
 
 
 def test_missing_optional_value_is_unknown_without_making_entity_unavailable() -> None:
