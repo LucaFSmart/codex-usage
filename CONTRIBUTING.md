@@ -1,7 +1,7 @@
 # Contributing
 
 1. Fork the repository and create a focused branch.
-2. Use Python 3.14 for development (matches CI); the integration's functionally tested minimum is Home Assistant 2026.11.2 (see `hacs.json`), while contributors should use the latest stable release for security updates. The real Home Assistant smoke test requires Linux and runs on Ubuntu in CI.
+2. Use Python 3.14 for development to match CI. The tested minimum is Home Assistant 2026.11.2 (see `hacs.json`). Use the latest stable Home Assistant for security updates. The hosted smoke tests run on Ubuntu.
 3. Follow the README's hash-locked development setup, then run `ruff format --check .`, `ruff check .`, the full Python suite and the real integration tests with the documented asyncio options.
 4. In `frontend/`, run `npm ci`, `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run audit`, `npm test`, `npm run test:coverage`, `npm run build`, and `npm run test:visual`.
 5. Never include access tokens, refresh tokens, ID tokens, device codes, cookies, or unredacted diagnostics in issues or test fixtures.
@@ -15,8 +15,8 @@ Use a separate local diff review for changes to authentication, tokens, networki
 
 ## Releasing
 
-1. Bump the manifest version, Python `CARD_VERSION`, frontend package/lock and visual-harness metadata together. Update version expectations, manual card resource examples, README, release notes and `CHANGELOG.md`.
-2. Rebuild and commit the bundled card, then run every Validate and CodeQL check on the final PR commit. Both supported Home Assistant targets and byte-for-byte Python lock reproduction must pass. Record fresh evidence in `docs/verification-0.7.md`.
-3. Test fresh setup, token refresh, reauthentication, reload, and removal on a current Home Assistant release.
-4. Merge only after the final checks pass. Verify the merged commit's checks, then tag a GitHub release at that commit whose tag matches the manifest version exactly (for example, `1.2.3`).
-5. Codex Usage is listed in the shared Marketplace/HACS default catalog. Publish a GitHub release: a tag alone is insufficient. The tag must match the manifest version. The catalog and Marketplace pick it up on their normal refresh schedules; no separate submission step is needed. Set `homeassistant` in `hacs.json` to the release's actual minimum, so older installations retain a compatible previous release. See the [Marketplace release guide](https://contributors.home-assistant.io/marketplace/guides/releases/).
+1. After approval to prepare a new version, update the manifest, Python `CARD_VERSION`, frontend package and lock, and visual-harness metadata together. Update version expectations, manual card resource examples, README, release notes and `CHANGELOG.md`. Set the actual supported minimum Home Assistant version in `hacs.json`.
+2. Rebuild the bundled card and verify the installed folder contains the full MIT license and third-party notices. Run every Validate and CodeQL check on the final candidate. Confirm the supported Home Assistant environments and lockfile reproduction. Test installation, account setup, refresh, reauthentication, reload and removal. Record the results in the verification notes for that release.
+3. After merge approval and successful candidate checks, verify the checks on the intended release commit. Prepare a GitHub **draft** for that exact commit with a new tag matching the manifest version. Review the commit, tag, release notes and pre-release status together. The Marketplace and HACS install the versioned integration folder from the repository. Review any separately attached files before publishing.
+4. Publish only after explicit release approval. A published [immutable release](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) locks the tag and any attached assets. Confirm the published tag points to the verified commit and check the GitHub release attestation. The catalog picks up the published release on its normal refresh schedule.
+5. For a beta, mark the draft as a pre-release and verify how the supported installer presents it. For a hotfix, publish a new version after approval. Keep previous versions available for users who must temporarily select an older compatible release. Release notes can still be corrected after publication. Keep the published version tags in place. [Marketplace release guide](https://contributors.home-assistant.io/marketplace/guides/releases/)

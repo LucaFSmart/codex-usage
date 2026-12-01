@@ -12,6 +12,8 @@ New versions are published as [GitHub releases](https://github.com/LucaFSmart/co
 
 ## Authorize
 
+Review the [provider terms and local credential storage](privacy.md#provider-support-and-terms) before connecting your account.
+
 1. Open **Settings → Devices & services → Add integration → Codex Usage**.
 2. Follow the displayed OpenAI authorization link and enter the one-time device code.
 3. Return to Home Assistant and complete authorization.

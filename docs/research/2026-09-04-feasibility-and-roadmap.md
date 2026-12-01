@@ -1,5 +1,17 @@
 # Codex Usage: Machbarkeit, Aufwand, Nutzen und Umsetzungsempfehlung
 
+## Aktueller Stand der Roadmap vom 1. Dezember 2026
+
+- **B1 · OpenAI-Authentifizierung:** Der bestehende Device-Login und die Client-ID bleiben vorerst in Verwendung. Ein offiziell unterstützter Wechsel ist zurückgestellt. Die Erlaubnis für den automatisierten WHAM-Abruf bleibt ungeklärt. OpenAI kann den Zugriff ändern, einschränken oder einstellen. [Hinweise zu Anbieterbedingungen und Daten](../privacy.md#provider-support-and-terms)
+- **B2 · Codex App Server:** Die Migration gehört nicht zur aktiven Roadmap. Die früheren Untersuchungsergebnisse bleiben als Referenz erhalten. Eine erneute Bewertung ist sinnvoll, wenn eine schlanke, offiziell unterstützte Schnittstelle für persönliche Nutzungsdaten verfügbar wird.
+- **B3 · Token-Verarbeitung:** Härtung und Datenminimierung für den bestehenden Device-Flow werden untersucht. Eine Umsetzung erfordert eine gesonderte Freigabe.
+- **B4 · Serverseitiger Widerruf:** Zurückgestellt. Die Nutzerhinweise zur lokalen Kontoentfernung und zur weiteren Gültigkeit zuvor ausgestellter Tokens gelten weiter.
+- **B5 · Release-Integrität:** Unveränderliche Releases sind für zukünftige Veröffentlichungen aktiviert. Der [Release-Ablauf](../../CONTRIBUTING.md#releasing) sieht einen Entwurf und die Prüfung des exakten Zielcommits vor.
+- **B6 · Außendarstellung:** Projektname und Icon bleiben erhalten. Die Kurzbeschreibung für GitHub und die Kataloge weist auf die Unabhängigkeit von OpenAI hin. Anbieterkennzeichnung und Informationspflichten bei Supportanfragen bleiben gesonderte Prüfthemen.
+- **Vor dem Release:** Transparenzhinweise aktuell halten, den freigegebenen Kandidaten über CI und auf einer separaten Home-Assistant-Testinstanz prüfen und die ausdrückliche Freigabe zur Veröffentlichung abwarten.
+
+## Historische Untersuchung vom September 2026
+
 Stand: 4. September 2026. Untersuchte Basis: Version 0.6.5, Commit `ba63247`.
 
 > **Aktualisierung:** Der spätere [vollständige Integrations- und HACS-Abgleich](2026-09-04-comprehensive-peer-and-architecture-audit.md) erweitert diese Untersuchung um Entity-/Attributmuster, Statistikklassen, dynamische Namen, Reconfigure, Repairs und Dokumentationsstruktur. Seine Paketabgrenzung und Aufwandssummen sind der aktuelle Gesamtentscheid; die Detailregeln dieses Dokuments bleiben gültig.

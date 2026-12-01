@@ -10,7 +10,7 @@
 Codex Usage is a read-only Home Assistant integration for reported Codex and other eligible agentic allowances included with ChatGPT plans. It monitors reported usage windows, reset times, feature restrictions and optional account data, and includes an English/German dashboard card. [ChatGPT Work and Codex share usage](https://learn.chatgpt.com/docs/pricing); other eligible agentic features can share the allowance when their pricing takes effect. Eligibility depends on the plan and workspace. A change cannot be attributed to a particular app, model, task or conversation.
 
 > [!IMPORTANT]
-> This independent community project is not affiliated with or supported by OpenAI. It uses authenticated ChatGPT WHAM HTTP endpoints that are not documented as a stable third-party API and may change. OpenAI separately documents a [Codex App Server RPC interface](https://learn.chatgpt.com/docs/app-server) with stable and opt-in experimental methods; this integration does not require or connect to that service.
+> Codex Usage is a free, noncommercial open-source hobby project and an unofficial Home Assistant integration independent of OpenAI. Use is optional. The integration uses undocumented ChatGPT usage endpoints that OpenAI can change, restrict or discontinue. Availability and correct operation depend on those endpoints. The software is provided as is under the [MIT license](LICENSE). See the [provider terms and data handling](docs/privacy.md#provider-support-and-terms).
 
 ![Codex Usage card overview](docs/images/card-overview-en.png)
 
