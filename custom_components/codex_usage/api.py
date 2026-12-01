@@ -30,6 +30,7 @@ from .const import (
     OAUTH_TOKEN_URL,
     PROFILE_API_URL,
     RESET_CREDITS_API_URL,
+    SUBSCRIPTIONS_API_URL,
     USAGE_API_URL,
 )
 from .retry import retry_deadline
@@ -294,6 +295,14 @@ class CodexProfileStats:
     unique_skills_used: int | None
     most_used_reasoning_effort: str | None
     most_used_reasoning_effort_percentage: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class CodexSubscription:
+    """Read-only subscription metadata, excluding billing and payment details."""
+
+    active_until: datetime | None
+    will_renew: bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -883,6 +892,24 @@ def parse_reset_credits(payload: dict[str, Any]) -> ResetCredits:
     )
 
 
+def parse_subscription(payload: dict[str, Any]) -> CodexSubscription:
+    """Keep only an explicitly timezone-aware date and a boolean renewal flag."""
+    active_until = None
+    raw_date = payload.get("active_until")
+    if isinstance(raw_date, str):
+        try:
+            parsed = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            if parsed.tzinfo is not None:
+                active_until = parsed.astimezone(UTC)
+        except ValueError, OverflowError, OSError:
+            pass
+    will_renew = payload.get("will_renew")
+    return CodexSubscription(
+        active_until,
+        will_renew if isinstance(will_renew, bool) else None,
+    )
+
+
 def parse_profile(payload: dict[str, Any]) -> CodexProfileStats:
     """Normalize privacy-safe aggregate Codex profile statistics."""
     stats = payload.get("stats")
@@ -1093,8 +1120,21 @@ class CodexApiClient:
         payload = await self._async_readonly_request(RESET_CREDITS_API_URL, credentials)
         return parse_reset_credits(payload)
 
+    async def async_get_subscription(self, credentials: CodexCredentials) -> CodexSubscription:
+        """Read subscription dates using the existing account-scoped OAuth session."""
+        payload = await self._async_readonly_request(
+            SUBSCRIPTIONS_API_URL,
+            credentials,
+            params={"account_id": credentials.account_id},
+        )
+        return parse_subscription(payload)
+
     async def _async_readonly_request(
-        self, url: str, credentials: CodexCredentials
+        self,
+        url: str,
+        credentials: CodexCredentials,
+        *,
+        params: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {credentials.access_token}",
@@ -1107,6 +1147,7 @@ class CodexApiClient:
         try:
             async with self._session.get(
                 url,
+                params=params,
                 headers=headers,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,

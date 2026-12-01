@@ -35,6 +35,7 @@ from custom_components.codex_usage import async_setup as async_setup_codex_usage
 from custom_components.codex_usage.api import (
     CodexConnectionError,
     CodexCredentials,
+    CodexSubscription,
     ResetCredits,
     parse_usage,
 )
@@ -201,6 +202,12 @@ def test_real_setup_creates_new_entities_and_unloads(tmp_path):
                 return_value=ResetCredits(None, None, ()),
             ),
             patch(
+                "custom_components.codex_usage.api.CodexApiClient.async_get_subscription",
+                return_value=CodexSubscription(
+                    datetime(2026, 12, 31, 15, 57, 37, tzinfo=UTC), True
+                ),
+            ),
+            patch(
                 "custom_components.codex_usage.card_registration.CodexUsageCardRegistration.async_register",
                 return_value=None,
             ),
@@ -245,11 +252,32 @@ def test_real_setup_creates_new_entities_and_unloads(tmp_path):
                 == first_count
             )
 
+            subscription_entries = {
+                item.unique_id: item
+                for item in entity_registry.async_entries_for_config_entry(registry, entry.entry_id)
+                if item.unique_id.endswith(
+                    ("_subscription_active_until", "_subscription_auto_renew")
+                )
+            }
+            with patch(
+                "custom_components.codex_usage.api.CodexApiClient.async_get_subscription",
+                side_effect=CodexConnectionError,
+            ):
+                entry.runtime_data._subscription_next_attempt = 0
+                await entry.runtime_data.async_refresh()
+                await hass.async_block_till_done()
+            assert entry.runtime_data.last_update_success
+            for item in subscription_entries.values():
+                assert hass.states.get(item.entity_id).state == "unavailable"
+            entry.runtime_data._subscription_next_attempt = 0
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+
         registry = entity_registry.async_get(hass)
         entities = entity_registry.async_entries_for_config_entry(registry, entry.entry_id)
         unique_ids = {item.unique_id for item in entities}
         # Regression guard: catches an accidental add/remove of an entity.
-        assert len(entities) == 38
+        assert len(entities) == 40
         for suffix in (
             "_five_hour_budget",
             "_weekly_budget",
@@ -258,6 +286,8 @@ def test_real_setup_creates_new_entities_and_unloads(tmp_path):
             "_reset_details_last_success",
             "_workspace_discovery_last_success",
             "_provider_status",
+            "_subscription_active_until",
+            "_subscription_auto_renew",
         ):
             assert any(unique_id.endswith(suffix) for unique_id in unique_ids)
         usage_entity = next(
@@ -276,6 +306,14 @@ def test_real_setup_creates_new_entities_and_unloads(tmp_path):
 
         assert _state_for("_limit_reached") == "off"
         assert _state_for("_provider_status") == "unavailable"
+        assert _state_for("_subscription_active_until") == "2026-12-31T15:57:37+00:00"
+        assert _state_for("_subscription_auto_renew") == "on"
+        subscription_entity = next(
+            item for item in entities if item.unique_id.endswith("_subscription_active_until")
+        )
+        subscription_state = hass.states.get(subscription_entity.entity_id)
+        assert subscription_state.attributes["device_class"] == "timestamp"
+        assert subscription_entity.device_id == usage_entity.device_id
         # Disabled-by-default entities: registered, but no live state.
         assert _state_for("_credits_available") is None
         assert _state_for("_spend_used") is None
@@ -308,6 +346,10 @@ def test_real_setup_creates_new_entities_and_unloads(tmp_path):
                 return_value=ResetCredits(None, None, ()),
             ),
             patch(
+                "custom_components.codex_usage.api.CodexApiClient.async_get_subscription",
+                return_value=CodexSubscription(None, False),
+            ),
+            patch(
                 "custom_components.codex_usage.card_registration.CodexUsageCardRegistration.async_register",
                 return_value=None,
             ),
@@ -332,6 +374,8 @@ def test_real_setup_creates_new_entities_and_unloads(tmp_path):
         assert provider_entity.device_id == usage_entity.device_id
         assert provider_entity.disabled_by is None
         assert _state_for("_provider_status") == "outage"
+        assert _state_for("_subscription_active_until") == "unknown"
+        assert _state_for("_subscription_auto_renew") == "off"
 
         with patch(
             "custom_components.codex_usage.api.CodexApiClient.async_get_usage",

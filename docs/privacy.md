@@ -18,6 +18,13 @@ Version 0.7 reads authenticated ChatGPT WHAM HTTP endpoints. OpenAI now document
 
 Usage/profile/reset caches and polling source states are memory-only. Restart clears them until a real fetch succeeds. Only successful workspace-discovery time is persisted as additional entry metadata; it does not indicate continuous account availability. HA may independently record enabled sensor states under your Recorder configuration.
 
+Subscription metadata is read from the undocumented `/backend-api/subscriptions`
+endpoint using the same account-scoped OAuth credentials, with the selected account
+ID also sent as a query parameter. Only the current period's active-until timestamp
+and explicit auto-renew flag are retained in memory and exposed as entities. No
+payment details, invoices, or raw billing responses are retained or added to
+diagnostics or the bundled card. The integration cannot change auto-renewal.
+
 The card uses an authenticated HA WebSocket and Home Assistant entry IDs. Private account data is withheld if the viewer lacks read access to any associated private-data entity. The independent public provider-status sensor is excluded from this account-data permission gate; it contains no private account information. Payload fields are explicitly allowlisted; credential and backend account/user IDs are excluded. Dynamic limit labels are provider-supplied and rendered as text.
 
 Diagnostics contain safe source states, configured request options, normalized status and structural counters. They omit raw responses, arbitrary error strings, unknown provider fields, credentials and backend identities. Review any additional logs/screenshots yourself before sharing; account labels shown in the UI can still be personal information.

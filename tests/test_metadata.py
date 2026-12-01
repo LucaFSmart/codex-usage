@@ -7,10 +7,15 @@ from typing import Any
 from PIL import Image
 
 from custom_components.codex_usage.api import USER_AGENT
-from custom_components.codex_usage.binary_sensor import BINARY_SENSORS
+from custom_components.codex_usage.binary_sensor import BINARY_SENSORS, SUBSCRIPTION_BINARY_SENSOR
 from custom_components.codex_usage.const import CARD_VERSION
 from custom_components.codex_usage.diagnostic_sensor import SOURCE_TIMESTAMP_SENSORS
-from custom_components.codex_usage.sensor import PROFILE_SENSORS, PROVIDER_STATUS_SENSOR, SENSORS
+from custom_components.codex_usage.sensor import (
+    PROFILE_SENSORS,
+    PROVIDER_STATUS_SENSOR,
+    SENSORS,
+    SUBSCRIPTION_SENSOR,
+)
 
 ROOT = Path(__file__).parents[1]
 COMPONENT = ROOT / "custom_components" / "codex_usage"
@@ -40,9 +45,17 @@ def test_entity_icons_cover_static_entities() -> None:
 
     assert set(icons["sensor"]) == {
         item.translation_key
-        for item in (*SENSORS, *PROFILE_SENSORS, *SOURCE_TIMESTAMP_SENSORS, PROVIDER_STATUS_SENSOR)
+        for item in (
+            *SENSORS,
+            *PROFILE_SENSORS,
+            *SOURCE_TIMESTAMP_SENSORS,
+            PROVIDER_STATUS_SENSOR,
+            SUBSCRIPTION_SENSOR,
+        )
     }
-    assert set(icons["binary_sensor"]) == {item.translation_key for item in BINARY_SENSORS}
+    assert set(icons["binary_sensor"]) == {
+        item.translation_key for item in (*BINARY_SENSORS, SUBSCRIPTION_BINARY_SENSOR)
+    }
 
 
 def test_hacs_and_manifest_metadata() -> None:

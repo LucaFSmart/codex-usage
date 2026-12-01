@@ -35,6 +35,12 @@ PROVIDER_STATUS_SENSOR = SensorEntityDescription(
     options=[state.value for state in ProviderState if state is not ProviderState.UNKNOWN],
 )
 
+SUBSCRIPTION_SENSOR = SensorEntityDescription(
+    key="subscription_active_until",
+    translation_key="subscription_active_until",
+    device_class=SensorDeviceClass.TIMESTAMP,
+)
+
 
 class CodexProviderStatusSensor(SensorEntity):
     """Expose the shared public status on this account's device."""
@@ -358,6 +364,7 @@ async def async_setup_entry(
     known_static = {description.key for description in descriptions}
     async_add_entities(CodexUsageSensor(coordinator, entry, item) for item in descriptions)
     async_add_entities(CodexProfileSensor(coordinator, entry, item) for item in PROFILE_SENSORS)
+    async_add_entities([CodexSubscriptionSensor(coordinator, entry)])
     async_add_entities(source_timestamp_entities(coordinator, entry))
     async_add_entities([CodexProviderStatusSensor(hass.data[DOMAIN]["provider_status"], entry)])
 
@@ -448,6 +455,26 @@ class CodexUsageSensor(CodexUsageEntity, SensorEntity):
         if key.startswith("weekly_"):
             return self.coordinator.data.usage.weekly_window is not None
         return True
+
+
+class CodexSubscriptionSensor(CodexUsageEntity, SensorEntity):
+    """Expose the current paid period's boundary without implying auto-renewal."""
+
+    entity_description = SUBSCRIPTION_SENSOR
+
+    def __init__(self, coordinator: CodexUsageCoordinator, entry: CodexUsageConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        identity = entry.unique_id or entry.data[CONF_ACCOUNT_ID]
+        self._attr_unique_id = f"{identity}_{self.entity_description.key}"
+
+    @property
+    def native_value(self) -> datetime | None:
+        subscription = self.coordinator.data.subscription
+        return subscription.active_until if subscription else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.subscription_available is not False
 
 
 class CodexAdditionalLimitSensor(CodexUsageEntity, SensorEntity):

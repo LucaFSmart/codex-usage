@@ -23,6 +23,28 @@ Main-window sensors are also discovered when a window first appears in a later s
 | `available_reset_credits` | Available resets    | `resets`         | Yes                                                   | Explicit usage count has priority over reconciled hourly reset details. Missing is unknown; zero remains zero.                                                                                                                                                  |
 | `limit_reached`           | Rate limit reached  | binary           | Yes                                                   | On when a reported main/additional limit, credit control or spend control is reached. This does not claim every supported action is unavailable. Attributes list affected limits and, when explicitly reported, whether a fallback allowance remains available. |
 
+## Subscription
+
+These two read-only entities are enabled by default on each account device:
+
+| Key | Name | Unit / class |
+| --- | --- | --- |
+| `subscription_active_until` | Subscription active until | timestamp |
+| `subscription_auto_renew` | Subscription auto-renew | binary, no device class |
+
+The authenticated subscription endpoint is polled after a successful usage read at
+startup and then every six hours, using the existing OAuth credentials and selected
+account ID. No browser cookies or additional login are required. The date is the end
+of the current paid period: a renewal boundary when auto-renew is on, or an expiration
+date when it is off. It is not a usage reset or a guarantee of a future payment.
+
+Missing/invalid fields remain `unknown`; a missing renewal flag is never treated as
+off. Failed subscription requests make only these entities unavailable and do not
+trigger reauthentication or interrupt usage updates. Transient errors retry after
+15 minutes, respecting longer provider retry deadlines; unsupported endpoints retry
+after six hours. No other billing or payment fields are retained or exposed. The
+bundled custom card is unchanged; use the entities in standard Home Assistant cards.
+
 ## Credits and spend control
 
 These entities are disabled by default because not every account reports them and most dashboards do not need them. Credit units are neither dollars nor OpenAI API credits.

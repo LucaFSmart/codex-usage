@@ -79,6 +79,9 @@
       "plan": {
         "name": "Tarif"
       },
+      "subscription_active_until": {
+        "name": "Abonnement aktiv bis"
+      },
       "five_hour_usage": {
         "name": "5-Stunden-Nutzung"
       },
@@ -186,6 +189,9 @@
       }
     },
     "binary_sensor": {
+      "subscription_auto_renew": {
+        "name": "Automatische Abonnementverlängerung"
+      },
       "limit_reached": {
         "name": "Nutzungslimit erreicht"
       },

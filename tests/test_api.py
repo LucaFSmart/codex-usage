@@ -22,12 +22,14 @@ from custom_components.codex_usage.api import (
     CodexHttpError,
     CodexOptionalEndpointUnavailable,
     CodexProfileUnavailable,
+    CodexSubscription,
     DeviceCode,
     ResetCredits,
     credentials_from_token_response,
     parse_accounts,
     parse_profile,
     parse_reset_credits,
+    parse_subscription,
     parse_usage,
 )
 from custom_components.codex_usage.binary_sensor import BINARY_SENSORS, _limit_reached
@@ -98,6 +100,7 @@ class _TimeoutResponse:
         lambda client, credentials: client.async_get_usage(credentials),
         lambda client, credentials: client.async_get_profile(credentials),
         lambda client, credentials: client.async_get_reset_credits(credentials),
+        lambda client, credentials: client.async_get_subscription(credentials),
     ],
 )
 def test_request_timeout_is_reported_as_connection_error(make_call) -> None:
@@ -128,6 +131,77 @@ def test_rotated_credentials_are_saved_before_failed_resource_request(status):
         asyncio.run(client.async_get_usage(credentials))
     assert saved == [rotated]
     assert session.last_headers["Authorization"] == "Bearer new"
+
+
+@pytest.mark.parametrize("will_renew", [True, False, None])
+def test_subscription_parser_preserves_date_and_explicit_renewal(will_renew) -> None:
+    subscription = parse_subscription(
+        {
+            "active_until": "2026-12-31T17:57:37.123+02:00",
+            "will_renew": will_renew,
+            "payment_details": {"private": "discard"},
+        }
+    )
+    assert subscription.active_until == datetime(2026, 12, 31, 15, 57, 37, 123000, tzinfo=UTC)
+    assert subscription.will_renew is will_renew
+    assert {field.name for field in fields(subscription)} == {"active_until", "will_renew"}
+
+
+@pytest.mark.parametrize(
+    "date", [None, "", "invalid", "2026-12-31", "2026-12-31T12:00:00", 1800000000, True, {}]
+)
+def test_subscription_parser_does_not_invent_date_or_timezone(date) -> None:
+    subscription = parse_subscription({"active_until": date, "will_renew": False})
+    assert subscription.active_until is None
+    assert subscription.will_renew is False
+
+
+@pytest.mark.parametrize("flag", [None, "false", "true", 0, 1, [], {}])
+def test_subscription_parser_does_not_coerce_renewal_flags(flag) -> None:
+    assert parse_subscription({"will_renew": flag}).will_renew is None
+
+
+@pytest.mark.parametrize("account_id", ["workspace-1", "workspace-2"])
+def test_subscription_request_uses_existing_credentials_and_account_query(account_id) -> None:
+    session = _FakeSession(
+        _FakeResponse(200, {"active_until": "2026-12-31T15:57:37Z", "will_renew": False})
+    )
+    credentials = CodexCredentials("access", "refresh", "id", 9e9, account_id)
+    subscription = asyncio.run(CodexApiClient(session).async_get_subscription(credentials))
+    assert session.last_url == "https://chatgpt.com/backend-api/subscriptions"
+    assert session.last_kwargs["params"] == {"account_id": account_id}
+    assert session.last_kwargs["allow_redirects"] is False
+    assert session.last_headers["Authorization"] == "Bearer access"
+    assert session.last_headers["ChatGPT-Account-Id"] == account_id
+    assert subscription == CodexSubscription(datetime(2026, 12, 31, 15, 57, 37, tzinfo=UTC), False)
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, CodexAuthenticationError),
+        (403, CodexOptionalEndpointUnavailable),
+        (404, CodexOptionalEndpointUnavailable),
+        (429, CodexHttpError),
+        (503, CodexHttpError),
+        (500, CodexApiError),
+    ],
+)
+def test_subscription_request_reports_safe_errors(status, error) -> None:
+    client = CodexApiClient(_FakeSession(_FakeResponse(status, {"private": "billing data"})))
+    credentials = CodexCredentials("access", "refresh", "id", 9e9, "workspace")
+    with pytest.raises(error) as caught:
+        asyncio.run(client.async_get_subscription(credentials))
+    assert "billing data" not in str(caught.value)
+    assert "access" not in str(caught.value)
+
+
+@pytest.mark.parametrize("payload", [None, [], "invalid"])
+def test_subscription_request_rejects_non_object_response(payload) -> None:
+    client = CodexApiClient(_FakeSession(_FakeResponse(200, payload)))
+    credentials = CodexCredentials("access", "refresh", "id", 9e9, "workspace")
+    with pytest.raises(CodexApiError):
+        asyncio.run(client.async_get_subscription(credentials))
 
 
 def test_parse_full_usage_response() -> None:
@@ -1084,6 +1158,7 @@ def test_credentials_refresh_disables_redirects() -> None:
         ("async_get_profile", {}),
         ("async_get_accounts", {"accounts": []}),
         ("async_get_reset_credits", {"available_count": 0, "credits": []}),
+        ("async_get_subscription", {"active_until": None, "will_renew": None}),
     ],
 )
 def test_authenticated_get_requests_disable_redirects(

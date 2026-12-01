@@ -19,6 +19,7 @@ Codex Usage is a read-only Home Assistant integration for reported Codex and oth
 - OpenAI device-code login without passwords, copied cookies or API keys
 - Multiple accounts/workspaces with stable Home Assistant entity identities
 - Reported five-hour, weekly and additional eligible-agent windows without a hard-coded plan matrix
+- Read-only subscription active-until and auto-renew entities using the existing account login
 - Public Codex service status in a separate sensor and dashboard notice
 - Luna Reserve quota metadata when OpenAI reports the separate `base_model_inference` bucket
 - Consistent unknown, zero, stale, blocked and optional-source behavior
