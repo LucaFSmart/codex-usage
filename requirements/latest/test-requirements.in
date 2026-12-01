@@ -1,5 +1,5 @@
 # Linux/Python 3.14 CI inputs. Regenerate with the command in the lock header.
-homeassistant==2026.11.2
+homeassistant==2026.11.3
 # The portable tests use asyncio.run and do not use Home Assistant harness fixtures.
 pytest==9.2.0
 pytest-asyncio==1.5.0
