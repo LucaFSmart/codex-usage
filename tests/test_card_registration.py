@@ -329,7 +329,7 @@ def test_two_entries_share_registration_and_provider_poll_until_final_unload(
         assert "provider_status" not in hass.data[DOMAIN]
 
     with (
-        patch("custom_components.codex_usage.aiohttp_client.async_get_clientsession"),
+        patch("custom_components.codex_usage.async_create_openai_session"),
         patch("custom_components.codex_usage.CodexUsageCoordinator") as coordinator_cls,
         patch(
             "custom_components.codex_usage.CodexUsageCardRegistration", return_value=registration
@@ -387,7 +387,7 @@ def test_concurrent_entry_setup_uses_shared_registration_for_each_entry() -> Non
         await asyncio.gather(first_setup, second_setup)
 
     with (
-        patch("custom_components.codex_usage.aiohttp_client.async_get_clientsession"),
+        patch("custom_components.codex_usage.async_create_openai_session"),
         patch("custom_components.codex_usage.CodexUsageCoordinator") as coordinator_cls,
         patch(
             "custom_components.codex_usage.CodexUsageCardRegistration", return_value=registration
@@ -426,7 +426,7 @@ def test_registration_error_does_not_block_setup_and_next_entry_retries() -> Non
     registration.async_register = AsyncMock(side_effect=_async_register)
 
     with (
-        patch("custom_components.codex_usage.aiohttp_client.async_get_clientsession"),
+        patch("custom_components.codex_usage.async_create_openai_session"),
         patch("custom_components.codex_usage.CodexUsageCoordinator") as coordinator_cls,
         patch(
             "custom_components.codex_usage.CodexUsageCardRegistration",
@@ -491,7 +491,7 @@ def test_register_unregister_race_preserves_resource_for_new_entry() -> None:
         await asyncio.gather(unload, setup)
 
     with (
-        patch("custom_components.codex_usage.aiohttp_client.async_get_clientsession"),
+        patch("custom_components.codex_usage.async_create_openai_session"),
         patch("custom_components.codex_usage.CodexUsageCoordinator") as coordinator_cls,
     ):
         coordinator_cls.return_value.async_config_entry_first_refresh = AsyncMock()

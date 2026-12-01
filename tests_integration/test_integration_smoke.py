@@ -1,17 +1,19 @@
 """Portable real-Home-Assistant setup and entity lifecycle checks."""
 
 import asyncio
+import base64
 import functools
 import json
 import logging
 import shutil
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from http.cookies import SimpleCookie
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 
-from aiohttp import ClientConnectionError, ClientSession
+from aiohttp import ClientConnectionError, ClientSession, DummyCookieJar
 from homeassistant import auth, loader
 from homeassistant.auth.const import GROUP_ID_READ_ONLY
 from homeassistant.components import recorder, websocket_api
@@ -30,6 +32,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.recorder import async_initialize_recorder
 from homeassistant.setup import async_setup_component
+from yarl import URL
 
 from custom_components.codex_usage import async_setup as async_setup_codex_usage
 from custom_components.codex_usage.api import (
@@ -44,11 +47,15 @@ from custom_components.codex_usage.const import (
     CONF_ACCOUNT_ID,
     CONF_EXPIRES_AT,
     CONF_FEDRAMP,
+    CONF_FETCH_PROFILE,
+    CONF_FETCH_RESET_DETAILS,
     CONF_ID_TOKEN,
     CONF_REFRESH_TOKEN,
     CONF_UPDATE_INTERVAL,
     CONF_USER_ID,
     DOMAIN,
+    OAUTH_TOKEN_URL,
+    USAGE_API_URL,
 )
 from custom_components.codex_usage.repairs import (
     ISSUE_ID,
@@ -506,5 +513,159 @@ def test_real_recorder_accepts_total_and_reports_removed_measurement_metadata(tm
             )
         finally:
             await hass.async_stop(force=True)
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_accounts_isolate_cookies_refresh_and_session_lifecycle(tmp_path):
+    async def scenario() -> None:
+        hass = await _hass(tmp_path)
+        sessions = {}
+        refreshes = []
+        active_lookups = set()
+        both_lookups_started = asyncio.Event()
+        concurrent = False
+        failing_workspace = None
+
+        def make_entry(number: int, expires_at: float) -> ConfigEntry:
+            workspace = f"synthetic-workspace-{number}"
+            user = f"synthetic-user-{number}"
+            return ConfigEntry(
+                version=3,
+                minor_version=1,
+                domain=DOMAIN,
+                title=f"Test account {number}",
+                data={
+                    CONF_ACCESS_TOKEN: f"synthetic-access-{number}",
+                    CONF_REFRESH_TOKEN: f"synthetic-refresh-{number}",
+                    CONF_ID_TOKEN: "synthetic-id",
+                    CONF_EXPIRES_AT: expires_at,
+                    CONF_ACCOUNT_ID: workspace,
+                    CONF_USER_ID: user,
+                    CONF_FEDRAMP: number == 1,
+                },
+                options={CONF_FETCH_PROFILE: False, CONF_FETCH_RESET_DETAILS: False},
+                source="user",
+                unique_id=f"{workspace}:{user}",
+                discovery_keys=MappingProxyType({}),
+                subentries_data=(),
+            )
+
+        @asynccontextmanager
+        async def mock_response(payload):
+            async def iter_chunked(_size):
+                yield json.dumps(payload).encode()
+
+            yield SimpleNamespace(
+                status=200, headers={}, content=SimpleNamespace(iter_chunked=iter_chunked)
+            )
+
+        def token(claims):
+            payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+            return f"synthetic.{payload}.signature"
+
+        @asynccontextmanager
+        async def fetch_usage(session, url, **kwargs):
+            if url != USAGE_API_URL:
+                assert "Authorization" not in kwargs["headers"]
+                async with _provider_response("operational") as response:
+                    yield response
+                return
+
+            headers = kwargs["headers"]
+            workspace = headers["ChatGPT-Account-Id"]
+            number = workspace[-1]
+            sessions[workspace] = session
+            assert isinstance(session.cookie_jar, DummyCookieJar)
+            assert not session.trust_env
+            session.cookie_jar.update_cookies(SimpleCookie("sample=value"), URL(url))
+            assert not session.cookie_jar.filter_cookies(URL(url))
+            assert "Cookie" not in headers
+            assert ("X-OpenAI-Fedramp" in headers) == (number == "1")
+            expected_access = (
+                token({"chatgpt_account_id": "synthetic-workspace-1", "exp": 9e9})
+                if number == "1"
+                else "synthetic-access-2"
+            )
+            assert headers["Authorization"] == f"Bearer {expected_access}"
+            assert kwargs["allow_redirects"] is False
+            if concurrent:
+                active_lookups.add(workspace)
+                if len(active_lookups) == 2:
+                    both_lookups_started.set()
+                await asyncio.wait_for(both_lookups_started.wait(), 2)
+            if workspace == failing_workspace:
+                raise ClientConnectionError
+            async with mock_response({"plan_type": "plus"}) as response:
+                yield response
+
+        @asynccontextmanager
+        async def refresh(session, url, **kwargs):
+            assert url == OAUTH_TOKEN_URL
+            assert "Authorization" not in kwargs["headers"]
+            assert kwargs["json"]["refresh_token"] == "synthetic-refresh-1"
+            refreshes.append(session)
+            access_claims = {"chatgpt_account_id": "synthetic-workspace-1", "exp": 9e9}
+            identity_claims = {
+                "https://api.openai.com/auth": {
+                    "chatgpt_user_id": "synthetic-user-1",
+                    "chatgpt_account_is_fedramp": True,
+                }
+            }
+            async with mock_response(
+                {
+                    "access_token": token(access_claims),
+                    "refresh_token": "synthetic-refresh-rotated",
+                    "id_token": token(identity_claims),
+                }
+            ) as response:
+                yield response
+
+        first = make_entry(1, 0)
+        second = make_entry(2, 9e9)
+        try:
+            with (
+                patch.object(ClientSession, "get", new=fetch_usage),
+                patch.object(ClientSession, "post", new=refresh),
+                patch(
+                    "custom_components.codex_usage.card_registration."
+                    "CodexUsageCardRegistration.async_register",
+                    return_value=None,
+                ),
+            ):
+                assert await async_setup_component(hass, DOMAIN, {})
+                for entry in (first, second):
+                    await hass.config_entries.async_add(entry)
+                    if entry.state is ConfigEntryState.NOT_LOADED:
+                        assert await hass.config_entries.async_setup(entry.entry_id)
+                    assert entry.state is ConfigEntryState.LOADED
+                first_session = sessions["synthetic-workspace-1"]
+                second_session = sessions["synthetic-workspace-2"]
+                assert refreshes == [first_session]
+                assert first_session is not second_session
+                assert first.data[CONF_REFRESH_TOKEN] == "synthetic-refresh-rotated"
+                assert second.data[CONF_REFRESH_TOKEN] == "synthetic-refresh-2"
+
+                concurrent = True
+                failing_workspace = "synthetic-workspace-2"
+                await asyncio.gather(
+                    first.runtime_data.async_refresh(), second.runtime_data.async_refresh()
+                )
+                assert first.runtime_data.last_update_success
+                assert not second.runtime_data.last_update_success
+
+                concurrent = False
+                failing_workspace = None
+                assert await hass.config_entries.async_reload(first.entry_id)
+                assert first_session.closed
+                replacement = sessions["synthetic-workspace-1"]
+                assert replacement is not first_session and not replacement.closed
+                assert not second_session.closed
+                assert await hass.config_entries.async_unload(first.entry_id)
+                assert replacement.closed
+                assert not second_session.closed
+        finally:
+            await hass.async_stop(force=True)
+        assert sessions["synthetic-workspace-2"].closed
 
     asyncio.run(scenario())

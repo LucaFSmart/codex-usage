@@ -5,28 +5,30 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "Never paste tokens, device codes, cookies, or unredacted diagnostics."
+      value: |
+        This issue is public. Keep API keys, tokens, device codes, cookies, account or workspace IDs,
+        personal details, unredacted diagnostics, configuration exports and backups private.
+        [Report suspected vulnerabilities privately](https://github.com/LucaFSmart/codex-usage/security/advisories/new).
   - type: input
     id: version
     attributes:
       label: Integration version
-      placeholder: 0.7.6
+      placeholder: 0.8.1
     validations:
       required: true
   - type: input
     id: home_assistant
     attributes:
       label: Home Assistant version
-      placeholder: 2026.10.3
+      placeholder: 2026.11.2
     validations:
       required: true
   - type: dropdown
     id: plan
     attributes:
-      label: ChatGPT plan
+      label: ChatGPT plan (optional)
+      description: Choose a plan if it helps explain the problem.
       options: [Free, Go, Plus, Pro, Business, Enterprise, Edu, Other]
-    validations:
-      required: true
   - type: textarea
     id: description
     attributes:
@@ -44,4 +46,5 @@ body:
     id: logs
     attributes:
       label: Sanitized logs
+      description: Share only the relevant excerpt after removing credentials and identifiers.
       render: text

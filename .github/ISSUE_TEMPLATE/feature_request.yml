@@ -3,6 +3,11 @@ description: Suggest a focused improvement
 title: "[Feature]: "
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This request is public. Keep account details, credentials, configuration exports and backups private.
+        [Report suspected vulnerabilities privately](https://github.com/LucaFSmart/codex-usage/security/advisories/new).
   - type: textarea
     id: use_case
     attributes:

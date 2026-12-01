@@ -27,7 +27,7 @@ const updated = requestedState === "stale" ? "2000-01-01T00:00:00Z" : new Date()
 const generatedAt = new Date().toISOString();
 const snapshot: CardSnapshot = {
   schema_version: 1,
-  integration_version: "0.8.0",
+  integration_version: "0.8.1",
   generated_at: generatedAt,
   ...(providerOutage
     ? {

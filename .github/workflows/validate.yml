@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify integration license files
+        run: |
+          cmp LICENSE custom_components/codex_usage/LICENSE
+          test -s custom_components/codex_usage/THIRD_PARTY_NOTICES.md
       - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main (2026-08-30)
         with:
           category: integration
@@ -100,11 +104,14 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - name: Audit npm production dependencies
+        run: npm run audit -- --omit=dev --package-lock-only
+      - name: Audit all npm dependencies
+        run: npm run audit -- --include=dev --package-lock-only
+      - run: npm ci --no-audit
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm run audit
       - run: npm test
       - run: npm run test:coverage
       - run: npm run check:bundle

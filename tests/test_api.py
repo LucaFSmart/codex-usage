@@ -2,15 +2,19 @@
 
 import asyncio
 import base64
+import gzip
 import json
 import time
+import zlib
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from aiohttp import ClientPayloadError
+from aiohttp import ClientPayloadError, ClientSession, web
+from aiohttp.test_utils import TestServer
 
 from custom_components.codex_usage.api import (
     AvailableAccount,
@@ -42,7 +46,10 @@ def _jwt(payload: dict[str, object]) -> str:
 class _FakeResponse:
     def __init__(self, status: int, payload: object) -> None:
         self.status = status
-        self._payload = payload
+        self.headers: dict[str, str] = {}
+        self.body = json.dumps(payload).encode()
+        self.body_error: Exception | None = None
+        self.content = SimpleNamespace(iter_chunked=self.iter_chunked)
 
     async def __aenter__(self) -> _FakeResponse:
         return self
@@ -50,8 +57,164 @@ class _FakeResponse:
     async def __aexit__(self, *args: object) -> None:
         return None
 
-    async def json(self, *, content_type: str | None = None) -> object:
-        return self._payload
+    async def iter_chunked(self, size: int):
+        if self.body_error is not None:
+            raise self.body_error
+        for offset in range(0, len(self.body), size):
+            yield self.body[offset : offset + size]
+
+
+@pytest.mark.parametrize(
+    ("encoding", "compress"),
+    [("identity", bytes), ("gzip", gzip.compress), ("deflate", zlib.compress)],
+)
+@pytest.mark.parametrize("declared_length", [None, "1"])
+def test_openai_usage_applies_decoded_body_limit(encoding, compress, declared_length):
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+    payload = b'{"plan_type":"plus"}'
+    response = _FakeResponse(200, None)
+    response.headers["Content-Encoding"] = encoding
+    if declared_length is not None:
+        response.headers["Content-Length"] = declared_length
+    response.body = compress(payload)
+    session = _FakeSession(response)
+    client = CodexApiClient(session)
+
+    with patch("custom_components.codex_usage.api._USAGE_RESPONSE_BYTES", len(payload)):
+        usage, _ = asyncio.run(client.async_get_usage(credentials))
+        assert usage.plan_type == "plus"
+        assert session.last_kwargs["auto_decompress"] is False
+        assert session.last_headers["Accept-Encoding"] == "gzip, deflate"
+        response.body = compress(payload + b" ")
+        with pytest.raises(CodexApiError, match="response exceeds the size limit"):
+            asyncio.run(client.async_get_usage(credentials))
+
+
+@pytest.mark.parametrize("separate_chunks", [False, True])
+def test_usage_bounds_concatenated_gzip_members(separate_chunks):
+    payload = b'{"plan_type":"plus"}'
+    first = gzip.compress(payload[:8])
+    second = gzip.compress(payload[8:])
+    response = _FakeResponse(200, None)
+    response.headers["Content-Encoding"] = "gzip"
+    response.body = first + second
+    client = CodexApiClient(_FakeSession(response))
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+
+    with patch(
+        "custom_components.codex_usage.api._RESPONSE_CHUNK_BYTES",
+        len(first) if separate_chunks else len(response.body),
+    ):
+        with patch("custom_components.codex_usage.api._USAGE_RESPONSE_BYTES", len(payload)):
+            usage, _ = asyncio.run(client.async_get_usage(credentials))
+            assert usage.plan_type == "plus"
+            with (
+                patch("custom_components.codex_usage.api._MAX_COMPRESSED_MEMBERS", 1),
+                pytest.raises(CodexApiError, match="compressed stream limit"),
+            ):
+                asyncio.run(client.async_get_usage(credentials))
+        with (
+            patch("custom_components.codex_usage.api._USAGE_RESPONSE_BYTES", len(payload) - 1),
+            pytest.raises(CodexApiError, match="response exceeds the size limit"),
+        ):
+            asyncio.run(client.async_get_usage(credentials))
+
+
+def test_usage_bounds_chunked_gzip_over_aiohttp():
+    payload = b'{"plan_type":"plus"}'
+
+    async def scenario() -> None:
+        async def send_usage(request):
+            assert request.headers.get("Accept-Encoding") == "gzip, deflate"
+            response = web.StreamResponse(headers={"Content-Encoding": "gzip"})
+            response.enable_chunked_encoding()
+            await response.prepare(request)
+            for part in (payload[:8], payload[8:]):
+                await response.write(gzip.compress(part))
+            await response.write_eof()
+            return response
+
+        app = web.Application()
+        app.router.add_get("/usage", send_usage)
+        credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+        async with TestServer(app) as server, ClientSession() as session:
+            with patch(
+                "custom_components.codex_usage.api.USAGE_API_URL", server.make_url("/usage")
+            ):
+                client = CodexApiClient(session)
+                usage, _ = await client.async_get_usage(credentials)
+                assert usage.plan_type == "plus"
+                with (
+                    patch(
+                        "custom_components.codex_usage.api._USAGE_RESPONSE_BYTES", len(payload) - 1
+                    ),
+                    pytest.raises(CodexApiError, match="response exceeds the size limit"),
+                ):
+                    await client.async_get_usage(credentials)
+
+    asyncio.run(scenario())
+
+
+def test_usage_accepts_legacy_raw_deflate():
+    response = _FakeResponse(200, {"plan_type": "plus"})
+    response.headers["Content-Encoding"] = "deflate"
+    raw_deflate = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    response.body = raw_deflate.compress(response.body) + raw_deflate.flush()
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+    usage, _ = asyncio.run(CodexApiClient(_FakeSession(response)).async_get_usage(credentials))
+    assert usage.plan_type == "plus"
+
+
+@pytest.mark.parametrize("error", [ClientPayloadError("synthetic body failure"), TimeoutError()])
+def test_usage_body_read_failure_is_a_safe_connection_error(error):
+    response = _FakeResponse(200, None)
+    response.body_error = error
+    client = CodexApiClient(_FakeSession(response))
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+    with pytest.raises(CodexConnectionError, match="Unable to contact OpenAI") as caught:
+        asyncio.run(client.async_get_usage(credentials))
+    assert caught.value.__suppress_context__
+
+
+def test_declared_oversized_usage_body_is_not_read():
+    response = _FakeResponse(200, {})
+    response.headers["Content-Length"] = "513"
+    response.body_error = AssertionError("The oversized response should be rejected before reading")
+    client = CodexApiClient(_FakeSession(response))
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+    with (
+        patch("custom_components.codex_usage.api._USAGE_RESPONSE_BYTES", 512),
+        pytest.raises(CodexApiError, match="response exceeds the size limit"),
+    ):
+        asyncio.run(client.async_get_usage(credentials))
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate", "unsupported"])
+def test_openai_usage_rejects_broken_or_unsupported_content_encodings(encoding):
+    response = _FakeResponse(200, None)
+    response.headers["Content-Encoding"] = encoding
+    response.body = gzip.compress(b'{"plan_type":"plus"}')[:-4] if encoding == "gzip" else b"{}"
+    client = CodexApiClient(_FakeSession(response))
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+    with pytest.raises(CodexApiError, match="response encoding") as caught:
+        asyncio.run(client.async_get_usage(credentials))
+    assert caught.value.__cause__ is None
+
+
+def test_oversized_429_body_preserves_backoff():
+    response = _FakeResponse(429, {"error": {"code": "insufficient_quota"}})
+    response.headers["Retry-After"] = "86400"
+    client = CodexApiClient(_FakeSession(response))
+    credentials = CodexCredentials("synthetic-access", "synthetic-refresh", "id", 9e9, "space")
+    before = datetime.now(UTC)
+    with (
+        patch("custom_components.codex_usage.api._QUOTA_RESPONSE_BYTES", 16),
+        pytest.raises(CodexHttpError) as caught,
+    ):
+        asyncio.run(client.async_get_usage(credentials))
+    assert caught.value.status == 429
+    assert caught.value.retry_at >= before + timedelta(days=1)
+    assert caught.value.quota_exceeded is False
 
 
 class _FakeSession:
@@ -1179,11 +1342,8 @@ def test_usage_429_without_a_recognized_quota_code_is_an_ordinary_rate_limit(
 
 
 def test_usage_429_with_undecodable_body_is_an_ordinary_rate_limit() -> None:
-    class _MalformedJsonResponse(_FakeResponse):
-        async def json(self, *, content_type: str | None = None) -> object:
-            raise json.JSONDecodeError("bad json", "doc", 0)
-
-    response = _MalformedJsonResponse(429, None)
+    response = _FakeResponse(429, None)
+    response.body = b"invalid JSON"
     credentials = CodexCredentials("access", "refresh", "id", 9_999_999_999, "workspace")
     client = CodexApiClient(_FakeSession(response))  # type: ignore[arg-type]
 
@@ -1195,11 +1355,8 @@ def test_usage_429_with_undecodable_body_is_an_ordinary_rate_limit() -> None:
 
 @pytest.mark.parametrize("error", [ClientPayloadError("truncated response"), TimeoutError()])
 def test_usage_429_preserves_retry_deadline_when_error_body_cannot_be_read(error):
-    class BrokenBodyResponse(_FakeResponse):
-        async def json(self, *, content_type=None):
-            raise error
-
-    response = BrokenBodyResponse(429, None)
+    response = _FakeResponse(429, None)
+    response.body_error = error
     response.headers = {"Retry-After": "86400"}
     client = CodexApiClient(_FakeSession(response))
     credentials = CodexCredentials("access", "refresh", "id", 9e9, "workspace")
@@ -1212,14 +1369,11 @@ def test_usage_429_preserves_retry_deadline_when_error_body_cannot_be_read(error
 
 
 def test_usage_with_invalid_body_encoding_is_a_safe_api_error() -> None:
-    class _InvalidEncodingResponse(_FakeResponse):
-        async def json(self, *, content_type: str | None = None) -> object:
-            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-
-    response = _InvalidEncodingResponse(200, None)
+    response = _FakeResponse(200, None)
+    response.body = b"\xff"
     credentials = CodexCredentials("access", "refresh", "id", 9_999_999_999, "workspace")
     client = CodexApiClient(_FakeSession(response))
-    with pytest.raises(CodexApiError, match="invalid usage response"):
+    with pytest.raises(CodexApiError, match="invalid JSON"):
         asyncio.run(client.async_get_usage(credentials))
 
 
@@ -1313,9 +1467,10 @@ def test_usage_request_sends_workspace_and_fedramp_headers() -> None:
     assert data.plan_type == "enterprise"
     assert returned_credentials is credentials
     assert session.last_headers == {
+        "Accept-Encoding": "gzip, deflate",
         "Authorization": "Bearer access-token",
         "ChatGPT-Account-Id": "workspace-1",
-        "User-Agent": "HomeAssistant-CodexUsage/0.8.0",
+        "User-Agent": "HomeAssistant-CodexUsage/0.8.1",
         "X-OpenAI-Fedramp": "true",
     }
     assert "x-openai-codex-luna-reserve" not in session.last_headers
@@ -1412,9 +1567,10 @@ def test_profile_request_sends_workspace_and_fedramp_headers() -> None:
     assert data.total_threads == 10
     assert session.last_url == "https://chatgpt.com/backend-api/wham/profiles/me"
     assert session.last_headers == {
+        "Accept-Encoding": "gzip, deflate",
         "Authorization": "Bearer access-token",
         "ChatGPT-Account-Id": "workspace-1",
-        "User-Agent": "HomeAssistant-CodexUsage/0.8.0",
+        "User-Agent": "HomeAssistant-CodexUsage/0.8.1",
         "X-OpenAI-Fedramp": "true",
         "Cache-Control": "no-store",
     }
@@ -1437,9 +1593,10 @@ def test_account_request_uses_read_only_endpoint() -> None:
     assert accounts == (AvailableAccount("workspace-1", "Alpha", None),)
     assert session.last_url == "https://chatgpt.com/backend-api/wham/accounts/check"
     assert session.last_headers == {
+        "Accept-Encoding": "gzip, deflate",
         "Authorization": "Bearer access-token",
         "ChatGPT-Account-Id": "workspace-1",
-        "User-Agent": "HomeAssistant-CodexUsage/0.8.0",
+        "User-Agent": "HomeAssistant-CodexUsage/0.8.1",
         "Cache-Control": "no-store",
     }
 
