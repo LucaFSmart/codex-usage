@@ -1,6 +1,7 @@
 """Repository metadata and translation consistency tests."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -29,10 +30,17 @@ def _leaf_paths(value: Any, prefix: tuple[str, ...] = ()) -> set[tuple[str, ...]
 def test_translations_match_canonical_strings() -> None:
     canonical = _load_json(COMPONENT / "strings.json")
     english = _load_json(COMPONENT / "translations" / "en.json")
-    german = _load_json(COMPONENT / "translations" / "de.json")
-
     assert canonical == english
-    assert _leaf_paths(german) == _leaf_paths(english)
+    for path in (COMPONENT / "translations").glob("*.json"):
+        translated = _load_json(path)
+        assert _leaf_paths(translated) == _leaf_paths(canonical), path.name
+        for keys in _leaf_paths(canonical):
+            source, target = canonical, translated
+            for key in keys:
+                source, target = source[key], target[key]
+            assert set(re.findall(r"\{[^{}]+\}", source)) == set(
+                re.findall(r"\{[^{}]+\}", target)
+            ), (path.name, keys)
 
 
 def test_entity_icons_cover_static_entities() -> None:
