@@ -1,6 +1,6 @@
 # Installation and setup
 
-Requires Home Assistant 2026.11.2 or newer for version 0.8.0 and a ChatGPT account or workspace with Codex access. Codex Usage 0.7.7 remains available for Home Assistant 2026.3.0 through 2026.11.1. See the [maintenance policy](../SECURITY.md#supported-versions). Allow outbound HTTPS to `auth.openai.com` and `chatgpt.com`. Public service status additionally uses `status.openai.com`; failure to reach it does not stop usage monitoring. This integration uses the Codex device-code login; OpenAI Platform API keys are a different product.
+Requires Home Assistant 2026.11.2 or newer for version 0.8.1 and a ChatGPT account or workspace with Codex access. Codex Usage 0.7.7 remains available for Home Assistant 2026.3.0 through 2026.11.1. See the [maintenance policy](../SECURITY.md#supported-versions). Allow outbound HTTPS to `auth.openai.com` and `chatgpt.com`. Public service status additionally uses `status.openai.com`; failure to reach it does not stop usage monitoring. This integration uses the Codex device-code login; OpenAI Platform API keys are a different product.
 
 ## Install
 
@@ -39,7 +39,7 @@ For YAML-managed resources, register the bundle manually:
 
 ```yaml
 resources:
-  - url: /codex_usage/frontend/codex-usage-card.js?v=0.8.0
+  - url: /codex_usage/frontend/codex-usage-card.js?v=0.8.1
     type: module
 ```
 

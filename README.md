@@ -108,8 +108,10 @@ Tokens are stored in Home Assistant config entries. Card and diagnostic payloads
 
 ## Upgrade and support
 
-Version **0.8.0** adds an independent public Codex status sensor and card notice. It requires **Home Assistant 2026.11.2 or newer**; **0.7.7** is the compatibility release for Home Assistant **2026.3.0 through 2026.11.1**. See the [security policy](SECURITY.md#supported-versions) for maintenance status. The minimum was advanced explicitly to retire the old development dependency snapshot and its unresolved advisories. Both current and minimum test environments are audited in CI. Existing accounts, entity identities and card schema 1 are preserved. See the [0.8 release notes](docs/release-notes-0.8.md), [upgrade guide](docs/upgrading-to-0.8.md) and [verification record](docs/verification-0.8.md).
+Version **0.8.1** isolates authenticated HTTP sessions per account and limits response sizes before decoding JSON. It requires **Home Assistant 2026.11.2 or newer**. **0.7.7** is the compatibility release for Home Assistant **2026.3.0 through 2026.11.1**. Existing accounts, entity identities and card schema 1 are preserved. See the [0.8.1 release notes](docs/release-notes-0.8.1.md), [upgrade guide](docs/upgrading-to-0.8.md) and [security policy](SECURITY.md#supported-versions).
 
+- [0.8.0 release notes](docs/release-notes-0.8.md)
+- [0.8.0 verification record](docs/verification-0.8.md)
 - [0.7 release notes](docs/release-notes-0.7.md)
 - [Upgrading to 0.7](docs/upgrading-to-0.7.md)
 - [Troubleshooting](docs/troubleshooting.md)

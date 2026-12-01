@@ -4,7 +4,7 @@
 
 - **B1 · OpenAI-Authentifizierung:** Der bestehende Device-Login und die Client-ID bleiben vorerst in Verwendung. Ein offiziell unterstützter Wechsel ist zurückgestellt. Die Erlaubnis für den automatisierten WHAM-Abruf bleibt ungeklärt. OpenAI kann den Zugriff ändern, einschränken oder einstellen. [Hinweise zu Anbieterbedingungen und Daten](../privacy.md#provider-support-and-terms)
 - **B2 · Codex App Server:** Die Migration gehört nicht zur aktiven Roadmap. Die früheren Untersuchungsergebnisse bleiben als Referenz erhalten. Eine erneute Bewertung ist sinnvoll, wenn eine schlanke, offiziell unterstützte Schnittstelle für persönliche Nutzungsdaten verfügbar wird.
-- **B3 · Token-Verarbeitung:** Härtung und Datenminimierung für den bestehenden Device-Flow werden untersucht. Eine Umsetzung erfordert eine gesonderte Freigabe.
+- **B3 · Token-Verarbeitung:** Weitere Token-Härtung und eine geringere Speicherung von ID-Tokens sind optionale spätere Verbesserungen des bestehenden Device-Flows.
 - **B4 · Serverseitiger Widerruf:** Zurückgestellt. Die Nutzerhinweise zur lokalen Kontoentfernung und zur weiteren Gültigkeit zuvor ausgestellter Tokens gelten weiter.
 - **B5 · Release-Integrität:** Unveränderliche Releases sind für zukünftige Veröffentlichungen aktiviert. Der [Release-Ablauf](../../CONTRIBUTING.md#releasing) sieht einen Entwurf und die Prüfung des exakten Zielcommits vor.
 - **B6 · Außendarstellung:** Projektname und Icon bleiben erhalten. Die Kurzbeschreibung für GitHub und die Kataloge weist auf die Unabhängigkeit von OpenAI hin. Anbieterkennzeichnung und Informationspflichten bei Supportanfragen bleiben gesonderte Prüfthemen.

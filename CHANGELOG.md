@@ -4,11 +4,22 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.8.1
+
+### Security
+
 - Isolate authenticated HTTP sessions per account and discard cookies during setup and polling.
 - Bound OpenAI response bodies before JSON parsing, including compressed responses, and keep transport errors free of response content.
-- Ship the full MIT license with the installed integration and verify the license copies in CI.
+
+### Maintenance
+
 - Update the Windows development dependency cross-spawn from 7.0.6 to 7.1.2 and run both npm dependency audits early in CI.
-- Clarify private security reporting, safe support requests, backup protection and maintenance of older releases.
+- Ship the full MIT license with the installed integration and verify the license copies and third-party notices in CI.
+
+### Documentation
+
+- Clarify provider terms and local credential storage before authorization, backup protection and the effect of removing an account.
+- Document private vulnerability reporting, safe public support requests, supported versions and the release process for immutable releases.
 
 ## 0.8.0 - 2026-11-25
 
