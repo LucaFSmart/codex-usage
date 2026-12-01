@@ -10,7 +10,7 @@ OpenAI now documents a separate [open-source client registration flow](https://d
 
 ## Local credentials and data
 
-Authorization stores access/refresh tokens and account identity in the Home Assistant config entry. Home Assistant needs these credentials to poll and refresh authorization. Protect the HA configuration and backups as you would other integration credentials. Device login does not require copying browser cookies or entering a password into this integration.
+Authorization stores access, refresh and ID tokens and account identity in the Home Assistant config entry. Home Assistant needs credentials to poll and refresh authorization. Device login does not require copying browser cookies or entering a password into this integration. Authenticated requests and the public status check use separate sessions that discard cookies.
 
 The integration reads account-level usage, optional profile aggregates, optional saved-reset details and workspace discovery during setup/reauthentication. Reported allowance changes cannot be assigned to a particular eligible agent surface, model, task or conversation. It does not send prompts, conversations or code; purchase credits; redeem resets; change account limits; or select notification recipients.
 
@@ -22,7 +22,19 @@ The card uses an authenticated HA WebSocket and Home Assistant entry IDs. Privat
 
 Diagnostics contain safe source states, configured request options, normalized status and structural counters. They omit raw responses, arbitrary error strings, unknown provider fields, credentials and backend identities. Review any additional logs/screenshots yourself before sharing; account labels shown in the UI can still be personal information.
 
-There is no external telemetry service, separate history database or per-credit transaction ledger. Removing an entry removes its configuration through HA. Existing Recorder history and backups follow HA's retention rules and are not erased by this integration.
+There is no external telemetry service, separate history database or per-credit transaction ledger.
+
+### Protect your configuration and backups
+
+- Treat the Home Assistant configuration directory and every backup containing it as sensitive. They may contain all three tokens. Keep raw configuration files, storage files and backups out of public repositories, issues and chats.
+- Use [Home Assistant's backup encryption](https://www.home-assistant.io/common-tasks/general/backups/) and restrict access to backup locations. Downloaded copies can be decrypted by Home Assistant. Check the download option before sharing or moving a copy. Store the [backup emergency kit](https://www.home-assistant.io/more-info/backup-emergency-kit/) securely and separately from the backups.
+- Removing an account stops its polling and removes the active integration entry from Home Assistant. It does not revoke the tokens at OpenAI or erase existing backups or Recorder history. A restored backup may bring back the old entry and tokens. Review stored copies separately. If credentials might have been exposed, use OpenAI's account security controls or contact OpenAI Support to confirm what can be invalidated for your account.
+
+## Support and security reports
+
+The integration runs on your Home Assistant instance. The project receives support details only when you choose to submit them. GitHub hosts public issues and the private security-reporting form. Public issues can be read and copied by anyone. The maintainer uses voluntarily submitted details to understand, reproduce and respond to the reported problem. GitHub handles the platform and account data under its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+For an ordinary issue, share the Codex Usage and Home Assistant versions, what you expected, what happened, and the shortest steps to reproduce it. A sanitized error excerpt or the relevant fields from HA diagnostics can help. Inspect logs, diagnostics and screenshots before sharing them. Remove API keys, tokens, cookies, device codes, account and workspace identifiers, email addresses and other personal data. Keep backup and configuration exports private. Use the [private security form](https://github.com/LucaFSmart/codex-usage/security/advisories/new) for suspected vulnerabilities and use synthetic credentials for examples.
 
 ## Public service status (0.8)
 

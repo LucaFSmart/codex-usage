@@ -9,11 +9,10 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import aiohttp_client
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .api import CodexApiClient
+from .api import CodexApiClient, async_create_openai_session
 from .card_data import EVENT_CARD_DATA_UPDATED, async_register_card_data
 from .card_registration import CodexUsageCardRegistration
 from .const import (
@@ -56,7 +55,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: CodexUsageConfigEntry) -> bool:
     """Set up Codex Usage from a config entry."""
-    client = CodexApiClient(aiohttp_client.async_get_clientsession(hass))
+    client = CodexApiClient(async_create_openai_session(hass))
     coordinator = CodexUsageCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

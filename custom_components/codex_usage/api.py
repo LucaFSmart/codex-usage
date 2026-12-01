@@ -11,6 +11,7 @@ import binascii
 import json
 import math
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import aiohttp
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import aiohttp_client
 
 from .const import (
     ACCOUNTS_API_URL,
@@ -37,6 +40,33 @@ from .retry import retry_deadline
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
 USER_AGENT = f"HomeAssistant-CodexUsage/{CARD_VERSION}"
 MAX_ADDITIONAL_RATE_LIMITS = 50
+
+_REQUEST_HEADERS = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"}
+# Device and OAuth replies are small. Usage/profile/reset replies contain metadata;
+# account discovery can return a much larger list of workspaces.
+_TOKEN_RESPONSE_BYTES = 64 * 1024
+_USAGE_RESPONSE_BYTES = 512 * 1024
+_PROFILE_RESPONSE_BYTES = 512 * 1024
+_ACCOUNTS_RESPONSE_BYTES = 2 * 1024 * 1024
+_RESET_RESPONSE_BYTES = 512 * 1024
+_QUOTA_RESPONSE_BYTES = 16 * 1024
+_COMPRESSED_OVERHEAD_BYTES = 4 * 1024
+_RESPONSE_CHUNK_BYTES = 8 * 1024
+_MAX_COMPRESSED_MEMBERS = 1024
+
+
+@callback
+def async_create_openai_session(
+    hass: HomeAssistant, *, auto_cleanup: bool = True
+) -> aiohttp.ClientSession:
+    """Create an isolated session using Home Assistant's verified TLS connector."""
+    return aiohttp_client.async_create_clientsession(
+        hass,
+        auto_cleanup=auto_cleanup,
+        cookie_jar=aiohttp.DummyCookieJar(),
+        trust_env=False,
+    )
+
 
 # Error codes the official Codex client treats as quota/credit/spend exhaustion
 # rather than an ordinary, retryable rate limit (openai/codex#44492).
@@ -65,6 +95,59 @@ class CodexHttpError(CodexApiError):
         self.quota_exceeded = quota_exceeded
 
 
+async def _async_decode_json(response: aiohttp.ClientResponse, max_bytes: int) -> Any:
+    """Read bounded JSON, including when an upstream response is compressed."""
+    encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+    window_bits = {"gzip": zlib.MAX_WBITS | 16, "deflate": zlib.MAX_WBITS}.get(encoding)
+    if window_bits is None and encoding not in ("", "identity"):
+        raise CodexApiError("OpenAI returned an unsupported response encoding")
+
+    # Allow for compression overhead when a valid body is incompressible.
+    wire_limit = max_bytes + _COMPRESSED_OVERHEAD_BYTES if window_bits is not None else max_bytes
+    try:
+        declared_size = int(response.headers.get("Content-Length", "0"))
+    except ValueError:
+        declared_size = 0
+    if declared_size > wire_limit:
+        raise CodexApiError("OpenAI response exceeds the size limit")
+
+    body = bytearray()
+    wire_size = members = 0
+    decoder = None
+    async for chunk in response.content.iter_chunked(_RESPONSE_CHUNK_BYTES):
+        wire_size += len(chunk)
+        if wire_size > wire_limit:
+            raise CodexApiError("OpenAI response exceeds the size limit")
+        if window_bits is None:
+            body.extend(chunk)
+            continue
+        if decoder is None and chunk and encoding == "deflate" and chunk[0] & 0x0F != 8:
+            # Preserve aiohttp's tolerance for deflate without a zlib header.
+            window_bits = -zlib.MAX_WBITS
+        while chunk:
+            if decoder is None or decoder.eof:
+                members += 1
+                if members > _MAX_COMPRESSED_MEMBERS:
+                    raise CodexApiError("OpenAI response exceeds the compressed stream limit")
+                decoder = zlib.decompressobj(window_bits)
+            # One extra byte detects overflow without inflating the rest of the chunk.
+            try:
+                decoded = decoder.decompress(chunk, max_bytes - len(body) + 1)
+            except zlib.error:
+                raise CodexApiError("OpenAI returned invalid response encoding") from None
+            if len(body) + len(decoded) > max_bytes:
+                raise CodexApiError("OpenAI response exceeds the size limit")
+            body.extend(decoded)
+            chunk = decoder.unused_data
+    if window_bits is not None and (decoder is None or not decoder.eof):
+        raise CodexApiError("OpenAI returned incomplete response encoding")
+
+    try:
+        return json.loads(body)
+    except ValueError, RecursionError:
+        raise CodexApiError("OpenAI returned invalid JSON") from None
+
+
 async def _is_quota_exceeded(response: aiohttp.ClientResponse) -> bool:
     """Best-effort check for a recognized quota/credit/spend-exhaustion 429 body.
 
@@ -74,8 +157,8 @@ async def _is_quota_exceeded(response: aiohttp.ClientResponse) -> bool:
     existing retry behavior.
     """
     try:
-        payload = await response.json(content_type=None)
-    except aiohttp.ClientError, json.JSONDecodeError, UnicodeDecodeError, TimeoutError:
+        payload = await _async_decode_json(response, _QUOTA_RESPONSE_BYTES)
+    except aiohttp.ClientError, CodexApiError, TimeoutError:
         return False
     if not isinstance(payload, dict):
         return False
@@ -335,8 +418,8 @@ def _decode_jwt_payload(token: str) -> dict[str, Any]:
         payload = parts[1] + "=" * (-len(parts[1]) % 4)
         decoded = base64.urlsafe_b64decode(payload.encode("ascii"))
         value = json.loads(decoded)
-    except (ValueError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error) as err:
-        raise CodexAuthenticationError("OpenAI returned an invalid token") from err
+    except ValueError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error:
+        raise CodexAuthenticationError("OpenAI returned an invalid token") from None
     if not isinstance(value, dict):
         raise CodexAuthenticationError("OpenAI returned invalid token claims")
     return value
@@ -917,19 +1000,20 @@ class CodexApiClient:
             async with self._session.post(
                 DEVICE_CODE_URL,
                 json={"client_id": OAUTH_CLIENT_ID},
-                headers={"User-Agent": USER_AGENT},
+                headers=_REQUEST_HEADERS,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 if response.status in (403, 404):
                     raise DeviceAuthorizationUnavailable
                 if response.status >= 400:
                     raise CodexApiError(f"Device authorization failed ({response.status})")
-                payload = await self._async_decode_json(response)
+                payload = await _async_decode_json(response, _TOKEN_RESPONSE_BYTES)
         except DeviceAuthorizationUnavailable:
             raise
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
         if not isinstance(payload, dict):
             raise CodexApiError("OpenAI returned an invalid device code response")
         device_auth_id = payload.get("device_auth_id")
@@ -953,9 +1037,10 @@ class CodexApiClient:
             async with self._session.post(
                 DEVICE_TOKEN_URL,
                 json={"device_auth_id": code.device_auth_id, "user_code": code.user_code},
-                headers={"User-Agent": USER_AGENT},
+                headers=_REQUEST_HEADERS,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 if response.status in (403, 404):
                     raise DeviceAuthorizationPending
@@ -963,11 +1048,11 @@ class CodexApiClient:
                     raise CodexAuthenticationError(
                         f"Device authorization failed ({response.status})"
                     )
-                payload = await self._async_decode_json(response)
+                payload = await _async_decode_json(response, _TOKEN_RESPONSE_BYTES)
         except DeviceAuthorizationPending, CodexAuthenticationError:
             raise
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
         required = ("authorization_code", "code_verifier")
         if not isinstance(payload, dict) or not all(
             isinstance(payload.get(key), str) and payload[key] for key in required
@@ -988,17 +1073,18 @@ class CodexApiClient:
             async with self._session.post(
                 OAUTH_TOKEN_URL,
                 data=data,
-                headers={"User-Agent": USER_AGENT},
+                headers=_REQUEST_HEADERS,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 if response.status >= 400:
                     raise CodexAuthenticationError(f"Token exchange failed ({response.status})")
-                token_payload = await self._async_decode_json(response)
+                token_payload = await _async_decode_json(response, _TOKEN_RESPONSE_BYTES)
         except CodexAuthenticationError:
             raise
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
         return credentials_from_token_response(token_payload)
 
     async def async_refresh_credentials(self, credentials: CodexCredentials) -> CodexCredentials:
@@ -1011,20 +1097,21 @@ class CodexApiClient:
                     "grant_type": "refresh_token",
                     "refresh_token": credentials.refresh_token,
                 },
-                headers={"User-Agent": USER_AGENT},
+                headers=_REQUEST_HEADERS,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 if response.status in (400, 401, 403):
                     raise CodexAuthenticationError("The OpenAI session can no longer be refreshed")
                 await _check_retry(response)
                 if response.status >= 400:
                     raise CodexApiError(f"Token refresh failed ({response.status})")
-                payload = await self._async_decode_json(response)
+                payload = await _async_decode_json(response, _TOKEN_RESPONSE_BYTES)
         except CodexAuthenticationError, CodexApiError:
             raise
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
         return credentials_from_token_response(payload, credentials)
 
     async def async_get_usage(
@@ -1052,7 +1139,7 @@ class CodexApiClient:
         headers = {
             "Authorization": f"Bearer {credentials.access_token}",
             "ChatGPT-Account-Id": credentials.account_id,
-            "User-Agent": USER_AGENT,
+            **_REQUEST_HEADERS,
             "Cache-Control": "no-store",
         }
         if credentials.fedramp:
@@ -1063,6 +1150,7 @@ class CodexApiClient:
                 headers=headers,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 await _check_retry(response)
                 if response.status in (403, 404):
@@ -1072,11 +1160,11 @@ class CodexApiClient:
                 # 429/503 already raised as CodexHttpError by _check_retry above.
                 if response.status >= 400:
                     raise CodexApiError(f"Codex profile request failed ({response.status})")
-                payload = await self._async_decode_json(response)
+                payload = await _async_decode_json(response, _PROFILE_RESPONSE_BYTES)
         except CodexProfileUnavailable, CodexAuthenticationError, CodexApiError:
             raise
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
         if not isinstance(payload, dict):
             raise CodexApiError("OpenAI returned an invalid profile response")
         return parse_profile(payload)
@@ -1085,21 +1173,25 @@ class CodexApiClient:
         self, credentials: CodexCredentials
     ) -> tuple[AvailableAccount, ...]:
         """Fetch the workspaces available to the authenticated user."""
-        payload = await self._async_readonly_request(ACCOUNTS_API_URL, credentials)
+        payload = await self._async_readonly_request(
+            ACCOUNTS_API_URL, credentials, _ACCOUNTS_RESPONSE_BYTES
+        )
         return parse_accounts(payload)
 
     async def async_get_reset_credits(self, credentials: CodexCredentials) -> ResetCredits:
         """Fetch read-only reset-credit metadata."""
-        payload = await self._async_readonly_request(RESET_CREDITS_API_URL, credentials)
+        payload = await self._async_readonly_request(
+            RESET_CREDITS_API_URL, credentials, _RESET_RESPONSE_BYTES
+        )
         return parse_reset_credits(payload)
 
     async def _async_readonly_request(
-        self, url: str, credentials: CodexCredentials
+        self, url: str, credentials: CodexCredentials, max_response_bytes: int
     ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {credentials.access_token}",
             "ChatGPT-Account-Id": credentials.account_id,
-            "User-Agent": USER_AGENT,
+            **_REQUEST_HEADERS,
             "Cache-Control": "no-store",
         }
         if credentials.fedramp:
@@ -1110,6 +1202,7 @@ class CodexApiClient:
                 headers=headers,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 await _check_retry(response)
                 if response.status in (403, 404):
@@ -1119,11 +1212,11 @@ class CodexApiClient:
                 # 429/503 already raised as CodexHttpError by _check_retry above.
                 if response.status >= 400:
                     raise CodexApiError(f"Codex read-only request failed ({response.status})")
-                payload = await self._async_decode_json(response)
+                payload = await _async_decode_json(response, max_response_bytes)
         except CodexOptionalEndpointUnavailable, CodexAuthenticationError, CodexApiError:
             raise
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
         if not isinstance(payload, dict):
             raise CodexApiError("OpenAI returned an invalid read-only response")
         return payload
@@ -1132,7 +1225,7 @@ class CodexApiClient:
         headers = {
             "Authorization": f"Bearer {credentials.access_token}",
             "ChatGPT-Account-Id": credentials.account_id,
-            "User-Agent": USER_AGENT,
+            **_REQUEST_HEADERS,
         }
         if credentials.fedramp:
             headers["X-OpenAI-Fedramp"] = "true"
@@ -1142,24 +1235,15 @@ class CodexApiClient:
                 headers=headers,
                 timeout=REQUEST_TIMEOUT,
                 allow_redirects=False,
+                auto_decompress=False,
             ) as response:
                 status = response.status
                 await _check_retry(response)
-                try:
-                    payload = await response.json(content_type=None)
-                except aiohttp.ContentTypeError, json.JSONDecodeError, UnicodeDecodeError:
-                    payload = None
-                return status, payload
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise CodexConnectionError from err
-
-    @staticmethod
-    async def _async_decode_json(response: aiohttp.ClientResponse) -> Any:
-        """Decode JSON without exposing its body in an exception."""
-        try:
-            return await response.json(content_type=None)
-        except (aiohttp.ContentTypeError, json.JSONDecodeError, UnicodeDecodeError) as err:
-            raise CodexApiError("OpenAI returned invalid JSON") from err
+                if status >= 400:
+                    return status, None
+                return status, await _async_decode_json(response, _USAGE_RESPONSE_BYTES)
+        except aiohttp.ClientError, TimeoutError:
+            raise CodexConnectionError("Unable to contact OpenAI") from None
 
     on_credentials_refresh: Callable[[CodexCredentials], None] | None = None
 

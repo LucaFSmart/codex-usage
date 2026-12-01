@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from time import monotonic
@@ -16,7 +18,6 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import callback
-from homeassistant.helpers import aiohttp_client
 
 from .api import (
     AvailableAccount,
@@ -29,6 +30,7 @@ from .api import (
     DeviceAuthorizationPending,
     DeviceAuthorizationUnavailable,
     DeviceCode,
+    async_create_openai_session,
 )
 from .const import (
     CONF_ACCOUNT_ID,
@@ -76,9 +78,14 @@ class CodexUsageConfigFlow(ConfigFlow, domain=DOMAIN):
         self._workspace_reauth = False
         self._workspace_discovered_at: datetime | None = None
 
-    @property
-    def _client(self) -> CodexApiClient:
-        return CodexApiClient(aiohttp_client.async_get_clientsession(self.hass))
+    @contextmanager
+    def _client(self) -> Iterator[CodexApiClient]:
+        """Keep authorization sessions scoped to active network work."""
+        session = async_create_openai_session(self.hass, auto_cleanup=False)
+        try:
+            yield CodexApiClient(session)
+        finally:
+            session.detach()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Start device authorization."""
@@ -89,7 +96,8 @@ class CodexUsageConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_start_device_flow(self, next_step: str) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         try:
-            self._device_code = await self._client.async_request_device_code()
+            with self._client() as client:
+                self._device_code = await client.async_request_device_code()
             self._device_code_expires_at = monotonic() + 15 * 60
             self._device_poll_next_attempt = 0.0
         except DeviceAuthorizationUnavailable:
@@ -124,9 +132,9 @@ class CodexUsageConfigFlow(ConfigFlow, domain=DOMAIN):
         elif confirmed:
             self._device_poll_next_attempt = now + self._device_code.interval
             try:
-                authorization = await self._client.async_poll_device_code(self._device_code)
-                credentials = await self._client.async_exchange_device_code(authorization)
-                return credentials
+                with self._client() as client:
+                    authorization = await client.async_poll_device_code(self._device_code)
+                    return await client.async_exchange_device_code(authorization)
             except DeviceAuthorizationPending:
                 errors["base"] = "authorization_pending"
             except CodexConnectionError:
@@ -150,7 +158,8 @@ class CodexUsageConfigFlow(ConfigFlow, domain=DOMAIN):
         """Start reauthentication."""
         self._reauth_entry = self._get_reauth_entry()
         try:
-            self._device_code = await self._client.async_request_device_code()
+            with self._client() as client:
+                self._device_code = await client.async_request_device_code()
             self._device_code_expires_at = monotonic() + 15 * 60
             self._device_poll_next_attempt = 0.0
         except DeviceAuthorizationUnavailable:
@@ -173,7 +182,8 @@ class CodexUsageConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Discover, choose, and validate an accessible workspace."""
         try:
-            accounts = await self._client.async_get_accounts(credentials)
+            with self._client() as client:
+                accounts = await client.async_get_accounts(credentials)
         except CodexOptionalEndpointUnavailable, CodexConnectionError, CodexApiError:
             accounts = ()
         else:
@@ -244,7 +254,8 @@ class CodexUsageConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Validate the selected workspace and create or update the entry."""
         try:
-            _, credentials = await self._client.async_get_usage(credentials)
+            with self._client() as client:
+                _, credentials = await client.async_get_usage(credentials)
         except CodexConnectionError:
             return self.async_abort(reason="cannot_connect")
         except CodexAuthenticationError:

@@ -9,6 +9,10 @@
 
 Backend compatibility changes should remain inside `custom_components/codex_usage/api.py` whenever possible. Include sanitized response fixtures that cover old and new response shapes.
 
+## Review security-sensitive changes
+
+Use a separate local diff review for changes to authentication, tokens, networking, data access, stored data, dependencies, workflows or releases. This also applies to AI-assisted changes. Check for cross-account data exposure, sensitive error output, cleanup on failure and compatibility with existing entries. Add focused regression tests where behavior changes. The maintainer reviews significant changes before accepting them.
+
 ## Releasing
 
 1. Bump the manifest version, Python `CARD_VERSION`, frontend package/lock and visual-harness metadata together. Update version expectations, manual card resource examples, README, release notes and `CHANGELOG.md`.

@@ -1,8 +1,10 @@
 # Codex Usage 0.8.0
 
 **Requires Home Assistant 2026.11.2 or newer.** Older installations should stay
-on 0.7.7 until HA is upgraded. Restart HA after updating and refresh the browser;
-manual resource URLs should use `?v=0.8.0`.
+on the 0.7.7 compatibility release until HA is upgraded. See the
+[security policy](../SECURITY.md#supported-versions) for maintenance status.
+Restart HA after updating and refresh the browser.
+Manual resource URLs should use `?v=0.8.0`.
 
 - Add an enabled public Codex service-status sensor per account and a separate
   card row/notice, covering official Codex Web, API, CLI, VS Code and Codex in ChatGPT Desktop components.

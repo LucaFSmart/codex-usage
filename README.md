@@ -108,7 +108,7 @@ Tokens are stored in Home Assistant config entries. Card and diagnostic payloads
 
 ## Upgrade and support
 
-Version **0.8.0** adds an independent public Codex status sensor and card notice. It requires **Home Assistant 2026.11.2 or newer**; installations on older HA releases should remain on **0.7.7** until they upgrade HA. The minimum was advanced explicitly to retire the old development dependency snapshot and its unresolved advisories. Both current and minimum test environments are audited in CI. Existing accounts, entity identities and card schema 1 are preserved. See the [0.8 release notes](docs/release-notes-0.8.md), [upgrade guide](docs/upgrading-to-0.8.md) and [verification record](docs/verification-0.8.md).
+Version **0.8.0** adds an independent public Codex status sensor and card notice. It requires **Home Assistant 2026.11.2 or newer**; **0.7.7** is the compatibility release for Home Assistant **2026.3.0 through 2026.11.1**. See the [security policy](SECURITY.md#supported-versions) for maintenance status. The minimum was advanced explicitly to retire the old development dependency snapshot and its unresolved advisories. Both current and minimum test environments are audited in CI. Existing accounts, entity identities and card schema 1 are preserved. See the [0.8 release notes](docs/release-notes-0.8.md), [upgrade guide](docs/upgrading-to-0.8.md) and [verification record](docs/verification-0.8.md).
 
 - [0.7 release notes](docs/release-notes-0.7.md)
 - [Upgrading to 0.7](docs/upgrading-to-0.7.md)
@@ -119,7 +119,7 @@ Version **0.8.0** adds an independent public Codex status sensor and card notice
 - [Complete maintenance and card review, October 12](docs/research/2026-10-12-maintenance-and-card-review.md)
 - [Changelog](CHANGELOG.md)
 
-Diagnostics are available from **Settings → Devices & services → Codex Usage** and omit credentials and backend identities. Report defects through the [issue tracker](https://github.com/LucaFSmart/codex-usage/issues).
+Diagnostics are available from **Settings → Devices & services → Codex Usage** and omit credentials and backend identities. Report ordinary defects through the [issue tracker](https://github.com/LucaFSmart/codex-usage/issues) after [checking what to share](docs/privacy.md#support-and-security-reports). Use the [private reporting form](https://github.com/LucaFSmart/codex-usage/security/advisories/new) for suspected vulnerabilities.
 
 ## Development
 

@@ -13,6 +13,7 @@ import pytest
 from custom_components.codex_usage import async_migrate_entry
 from custom_components.codex_usage.api import (
     AvailableAccount,
+    CodexConnectionError,
     CodexCredentials,
     DeviceAuthorizationPending,
     DeviceCode,
@@ -36,8 +37,8 @@ def test_unchecked_device_confirmation_does_not_complete_authorization(step_id):
         async_poll_device_code=AsyncMock(return_value={"authorization_code": "a"}),
         async_exchange_device_code=AsyncMock(return_value=credentials),
     )
-    with patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api:
-        api.return_value = client
+    with patch.object(CodexUsageConfigFlow, "_client") as api:
+        api.return_value.__enter__.return_value = client
         result = asyncio.run(flow._async_device_form(step_id, {"confirm": False}))
     assert result["type"] == "form"
     assert result["step_id"] == step_id
@@ -54,10 +55,10 @@ def test_expired_device_authorization_aborts_before_polling():
         async_exchange_device_code=AsyncMock(return_value=credentials),
     )
     with (
-        patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api,
+        patch.object(CodexUsageConfigFlow, "_client") as api,
         patch("custom_components.codex_usage.config_flow.monotonic", return_value=100, create=True),
     ):
-        api.return_value = client
+        api.return_value.__enter__.return_value = client
         result = asyncio.run(flow._async_device_form("device", {"confirm": True}))
     assert result == {"type": "abort", "reason": "device_flow_expired"}
 
@@ -74,19 +75,37 @@ def test_device_confirmation_respects_provider_poll_interval():
         async_exchange_device_code=AsyncMock(return_value=credentials),
     )
     with (
-        patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api,
+        patch.object(CodexUsageConfigFlow, "_client") as api,
         patch(
             "custom_components.codex_usage.config_flow.monotonic",
             side_effect=[100, 101, 105],
             create=True,
         ),
     ):
-        api.return_value = client
+        api.return_value.__enter__.return_value = client
         first = asyncio.run(flow._async_device_form("device", {"confirm": True}))
         early = asyncio.run(flow._async_device_form("device", {"confirm": True}))
         assert first["errors"] == {"base": "authorization_pending"}
         assert early["errors"] == {"base": "authorization_pending"}
         assert asyncio.run(flow._async_device_form("device", {"confirm": True})) == credentials
+
+
+def test_config_flow_releases_temporary_session_after_connection_failure():
+    flow = CodexUsageConfigFlow()
+    flow.hass = MagicMock()
+    flow._device_code = DeviceCode("synthetic-device", "synthetic-code", 5)
+    flow.async_show_form = MagicMock(side_effect=lambda **kwargs: kwargs)
+    with (
+        patch("custom_components.codex_usage.config_flow.async_create_openai_session") as setup,
+        patch(
+            "custom_components.codex_usage.config_flow.CodexApiClient.async_poll_device_code",
+            side_effect=CodexConnectionError,
+        ),
+    ):
+        result = asyncio.run(flow._async_device_form("device", {"confirm": True}))
+    assert result["errors"] == {"base": "cannot_connect"}
+    setup.assert_called_once_with(flow.hass, auto_cleanup=False)
+    setup.return_value.detach.assert_called_once_with()
 
 
 def test_device_and_reauth_forms_resolve_privacy_link_before_authorization():
@@ -225,8 +244,8 @@ def test_reauth_accepts_a_newly_available_user_claim() -> None:
         flow._async_finish_workspace = finish
         flow.async_abort = MagicMock(return_value={"type": "abort"})
         client = SimpleNamespace(async_get_accounts=AsyncMock(return_value=()))
-        with patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api:
-            api.return_value = client
+        with patch.object(CodexUsageConfigFlow, "_client") as api:
+            api.return_value.__enter__.return_value = client
             result = await flow._async_prepare_workspace(credentials, reauth=True)
         return result, finish
 
@@ -258,8 +277,8 @@ def test_reauth_retains_a_previously_verified_user_claim_when_new_claim_is_missi
         flow._async_finish_workspace = finish
         flow.async_abort = MagicMock(return_value={"type": "abort"})
         client = SimpleNamespace(async_get_accounts=AsyncMock(return_value=()))
-        with patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api:
-            api.return_value = client
+        with patch.object(CodexUsageConfigFlow, "_client") as api:
+            api.return_value.__enter__.return_value = client
             result = await flow._async_prepare_workspace(credentials, reauth=True)
         return result, finish
 
@@ -290,8 +309,8 @@ def test_reauth_still_rejects_a_different_verified_user() -> None:
         flow._async_finish_workspace = AsyncMock(return_value={"type": "done"})
         flow.async_abort = MagicMock(return_value={"type": "abort", "reason": "wrong_account"})
         client = SimpleNamespace(async_get_accounts=AsyncMock(return_value=()))
-        with patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api:
-            api.return_value = client
+        with patch.object(CodexUsageConfigFlow, "_client") as api:
+            api.return_value.__enter__.return_value = client
             return await flow._async_prepare_workspace(credentials, reauth=True)
 
     assert asyncio.run(exercise()) == {"type": "abort", "reason": "wrong_account"}
@@ -320,8 +339,8 @@ def test_reauth_requests_one_explicit_reload() -> None:
         flow.async_update_and_abort = update
         flow.async_update_reload_and_abort = update_reload
         client = SimpleNamespace(async_get_usage=AsyncMock(return_value=(None, credentials)))
-        with patch.object(CodexUsageConfigFlow, "_client", new_callable=PropertyMock) as api:
-            api.return_value = client
+        with patch.object(CodexUsageConfigFlow, "_client") as api:
+            api.return_value.__enter__.return_value = client
             result = await flow._async_finish_workspace(credentials, None, reauth=True)
         return result, update, update_reload
 
