@@ -11,6 +11,7 @@
         }
       },
       "plan": {"default": "mdi:account-key"},
+      "subscription_active_until": {"default": "mdi:calendar-clock-outline"},
       "five_hour_usage": {"default": "mdi:timer-sand"},
       "five_hour_remaining": {"default": "mdi:timer-outline"},
       "five_hour_reset": {"default": "mdi:timer-refresh"},
@@ -45,6 +46,7 @@
     },
     "binary_sensor": {
       "limit_reached": {"default": "mdi:speedometer-slow"},
+      "subscription_auto_renew": {"default": "mdi:autorenew"},
       "credits_available": {"default": "mdi:credit-card-check-outline"},
       "credits_unlimited": {"default": "mdi:infinity"},
       "credits_overage_limit_reached": {"default": "mdi:credit-card-off-outline"},

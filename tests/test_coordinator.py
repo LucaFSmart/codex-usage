@@ -13,11 +13,16 @@ from custom_components.codex_usage.api import (
     CodexConnectionError,
     CodexCredentials,
     CodexHttpError,
+    CodexOptionalEndpointUnavailable,
     CodexProfileStats,
+    CodexSubscription,
     ResetCredits,
     parse_usage,
 )
-from custom_components.codex_usage.coordinator import CodexUsageCoordinator
+from custom_components.codex_usage.coordinator import (
+    SUBSCRIPTION_UPDATE_SECONDS,
+    CodexUsageCoordinator,
+)
 from custom_components.codex_usage.monitoring import initial_sources
 
 
@@ -55,6 +60,9 @@ class _FakeClient:
         self.reset_calls = 0
         self.reset_result: ResetCredits | Exception = ResetCredits(1, 2, ())
         self.usage_result = parse_usage({"plan_type": "plus", "rate_limit": None})
+        self.subscription_calls = 0
+        self.subscription_result: CodexSubscription | Exception = CodexSubscription(None, None)
+        self.subscription_credentials = []
 
     async def async_get_usage(self, credentials: CodexCredentials):
         self.usage_calls += 1
@@ -73,6 +81,13 @@ class _FakeClient:
         if isinstance(self.reset_result, Exception):
             raise self.reset_result
         return self.reset_result
+
+    async def async_get_subscription(self, credentials: CodexCredentials) -> CodexSubscription:
+        self.subscription_calls += 1
+        self.subscription_credentials.append(credentials)
+        if isinstance(self.subscription_result, Exception):
+            raise self.subscription_result
+        return self.subscription_result
 
 
 def _coordinator(client: _FakeClient) -> CodexUsageCoordinator:
@@ -100,7 +115,101 @@ def _coordinator(client: _FakeClient) -> CodexUsageCoordinator:
     coordinator._profile_retry_at = None
     coordinator._reset_reconciled_context = None
     coordinator._reset_context_changed_at = None
+    coordinator._subscription = None
+    coordinator._subscription_next_attempt = 0.0
+    coordinator.subscription_available = None
     return coordinator
+
+
+def test_subscription_is_fetched_at_start_and_then_every_six_hours():
+    client = _FakeClient()
+    coordinator = _coordinator(client)
+    client.subscription_result = CodexSubscription(datetime(2026, 12, 31, tzinfo=UTC), True)
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=100.0):
+        first = asyncio.run(coordinator._async_update_data())
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=200.0):
+        second = asyncio.run(coordinator._async_update_data())
+    assert first.subscription == client.subscription_result
+    assert second.subscription == first.subscription
+    assert client.subscription_calls == 1
+    assert coordinator.subscription_available is True
+    client.subscription_result = CodexSubscription(None, None)
+    with patch(
+        "custom_components.codex_usage.coordinator.monotonic",
+        return_value=100.0 + SUBSCRIPTION_UPDATE_SECONDS,
+    ):
+        third = asyncio.run(coordinator._async_update_data())
+    assert third.subscription == CodexSubscription(None, None)
+    assert client.subscription_calls == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [CodexAuthenticationError(), CodexConnectionError(), CodexOptionalEndpointUnavailable()],
+)
+def test_subscription_failure_clears_stale_metadata_without_breaking_usage(error):
+    client = _FakeClient()
+    coordinator = _coordinator(client)
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=100.0):
+        asyncio.run(coordinator._async_update_data())
+    client.subscription_result = error
+    with patch(
+        "custom_components.codex_usage.coordinator.monotonic",
+        return_value=100.0 + SUBSCRIPTION_UPDATE_SECONDS,
+    ):
+        data = asyncio.run(coordinator._async_update_data())
+    assert data.usage is client.usage_result
+    assert data.subscription is None
+    assert coordinator.subscription_available is False
+    assert coordinator._read_retry_at is None
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_subscription_provider_cooldown_does_not_stop_usage(status):
+    client = _FakeClient()
+    coordinator = _coordinator(client)
+    client.subscription_result = CodexHttpError(status, datetime.now(UTC) + timedelta(days=1))
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=100.0):
+        asyncio.run(coordinator._async_update_data())
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=1000.0):
+        data = asyncio.run(coordinator._async_update_data())
+    assert data.usage is client.usage_result
+    assert coordinator._subscription_next_attempt > 86000
+    assert client.subscription_calls == 1
+    assert client.usage_calls == 2
+
+
+def test_subscription_failure_recovers_on_next_attempt():
+    client = _FakeClient()
+    coordinator = _coordinator(client)
+    client.subscription_result = CodexConnectionError()
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=100.0):
+        asyncio.run(coordinator._async_update_data())
+    assert coordinator.subscription_available is False
+    client.subscription_result = CodexSubscription(datetime(2026, 12, 31, tzinfo=UTC), False)
+    with patch("custom_components.codex_usage.coordinator.monotonic", return_value=1000.0):
+        data = asyncio.run(coordinator._async_update_data())
+    assert coordinator.subscription_available is True
+    assert data.subscription == client.subscription_result
+
+
+def test_subscription_metadata_is_isolated_between_accounts():
+    first_client = _FakeClient()
+    second_client = _FakeClient()
+    first_client.subscription_result = CodexSubscription(datetime(2026, 12, 31, tzinfo=UTC), True)
+    second_client.subscription_result = CodexSubscription(datetime(2026, 12, 11, tzinfo=UTC), False)
+    first = _coordinator(first_client)
+    second = _coordinator(second_client)
+    from dataclasses import replace
+
+    second.credentials = replace(second.credentials, account_id="workspace-2")
+    first_data = asyncio.run(first._async_update_data())
+    second_data = asyncio.run(second._async_update_data())
+    assert first_data.subscription == first_client.subscription_result
+    assert second_data.subscription == second_client.subscription_result
+    assert first_data.subscription != second_data.subscription
+    assert first_client.subscription_credentials[0].account_id == "workspace-1"
+    assert second_client.subscription_credentials[0].account_id == "workspace-2"
 
 
 def test_disabled_optional_sources_skip_reads_and_keep_usage_reset_count():
@@ -126,6 +235,7 @@ def test_optional_429_does_not_stop_core_usage_reads():
     data = asyncio.run(coordinator._async_update_data())
     assert data.usage is client.usage_result
     assert client.reset_calls == 0
+    assert client.subscription_calls == 0
     assert coordinator.sources["profile"].retry_at == until
 
     # Usage keeps updating on later cycles; only the rate-limited profile (and the
@@ -281,6 +391,7 @@ def test_rotated_usage_credentials_propagate_to_same_cycle_optional_fetches():
     assert coordinator.credentials == rotated
     assert seen_profile_credentials == [rotated]
     assert seen_reset_credentials == [rotated]
+    assert client.subscription_credentials == [rotated]
 
 
 def test_optional_503_does_not_stop_other_endpoint():

@@ -79,6 +79,9 @@
       "plan": {
         "name": "Plan"
       },
+      "subscription_active_until": {
+        "name": "Subscription active until"
+      },
       "five_hour_usage": {
         "name": "5-hour usage"
       },
@@ -186,6 +189,9 @@
       }
     },
     "binary_sensor": {
+      "subscription_auto_renew": {
+        "name": "Subscription auto-renew"
+      },
       "limit_reached": {
         "name": "Rate limit reached"
       },
