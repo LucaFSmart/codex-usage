@@ -1,0 +1,206 @@
+{
+  "title": "Codex Usage",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connetti OpenAI Codex",
+        "description": "Avvia la procedura sicura di autorizzazione del dispositivo di OpenAI. La tua password non viene mai inviata a Home Assistant."
+      },
+      "device": {
+        "title": "Autorizza Codex Usage",
+        "description": "Codex Usage è un'integrazione non ufficiale per Home Assistant, indipendente da OpenAI. L'autorizzazione memorizza i token di accesso, aggiornamento e identità nel tuo Home Assistant e abilita il controllo automatico in background dell'utilizzo comunicato da OpenAI. Utilizza endpoint non ufficiali. Leggi le informazioni su [privacy e trattamento dei dati]({privacy_url}) prima di autorizzare.\n\n1. Apri [{verification_url}]({verification_url}).\n2. Inserisci il codice **{user_code}**.\n3. Torna qui, seleziona la casella e conferma. I codici del dispositivo scadono dopo circa 15 minuti.",
+        "data": {
+          "confirm": "Ho completato l'autorizzazione"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Riconnetti OpenAI Codex",
+        "description": "Codex Usage è un'integrazione non ufficiale per Home Assistant, indipendente da OpenAI. L'autorizzazione memorizza i token di accesso, aggiornamento e identità nel tuo Home Assistant e abilita il controllo automatico in background dell'utilizzo comunicato da OpenAI. Utilizza endpoint non ufficiali. Leggi le informazioni su [privacy e trattamento dei dati]({privacy_url}) prima di autorizzare.\n\n1. Apri [{verification_url}]({verification_url}).\n2. Inserisci il codice **{user_code}**.\n3. Torna qui, seleziona la casella e conferma.",
+        "data": {
+          "confirm": "Ho completato l'autorizzazione"
+        }
+      },
+      "workspace": {
+        "title": "Seleziona un'area di lavoro ChatGPT",
+        "description": "Scegli l'area di lavoro da monitorare con questa istanza dell'integrazione in Home Assistant.",
+        "data": {
+          "account_id": "Area di lavoro"
+        }
+      }
+    },
+    "error": {
+      "authorization_pending": "L'autorizzazione non è ancora completa. Completala nel browser e conferma di nuovo.",
+      "cannot_connect": "Impossibile connettersi a OpenAI.",
+      "device_auth_disabled": "L'accesso tramite codice del dispositivo è disabilitato per questo account o questa area di lavoro. Abilitalo nelle impostazioni di sicurezza di ChatGPT o nelle impostazioni dell'area di lavoro.",
+      "invalid_auth": "OpenAI ha rifiutato l'autorizzazione.",
+      "unknown": "Errore imprevisto durante la comunicazione con OpenAI."
+    },
+    "abort": {
+      "already_configured": "Questa area di lavoro ChatGPT è già configurata.",
+      "cannot_connect": "Impossibile connettersi a OpenAI.",
+      "device_auth_disabled": "L'accesso tramite codice del dispositivo è disabilitato per questo account o questa area di lavoro.",
+      "device_flow_expired": "L'autorizzazione del dispositivo è scaduta. Ricomincia.",
+      "invalid_auth": "OpenAI ha rifiutato l'autorizzazione.",
+      "unknown": "Errore imprevisto durante la comunicazione con OpenAI.",
+      "reauth_successful": "Nuova autenticazione completata.",
+      "wrong_account": "Autorizza lo stesso utente di questa istanza dell'integrazione. Per un utente diverso, aggiungi un'altra istanza."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opzioni di Codex Usage",
+        "description": "OpenAI potrebbe limitare le richieste se i controlli sono troppo frequenti. L'intervallo consigliato è di 300 secondi.",
+        "data": {
+          "update_interval": "Intervallo di aggiornamento (secondi)",
+          "fetch_profile": "Recupera le statistiche del profilo",
+          "fetch_reset_details": "Recupera i dettagli dei ripristini disponibili"
+        }
+      }
+    }
+  },
+  "issues": {
+    "card_registration_failed": {
+      "title": "Impossibile registrare la risorsa della scheda Codex Usage",
+      "description": "La registrazione automatica della risorsa della dashboard non è riuscita. Controlla il modulo JavaScript di Codex Usage in Impostazioni → Dashboard → Risorse, rimuovi eventuali voci duplicate e ricarica l'integrazione. Consulta la guida all'installazione della scheda per l'URL della risorsa."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "provider_status": {
+        "name": "Stato del fornitore",
+        "state": {
+          "operational": "Operativo",
+          "degraded": "Prestazioni ridotte",
+          "outage": "Interruzione del servizio",
+          "maintenance": "Manutenzione"
+        }
+      },
+      "plan": {
+        "name": "Piano"
+      },
+      "five_hour_usage": {
+        "name": "Utilizzo nelle 5 ore"
+      },
+      "five_hour_remaining": {
+        "name": "Disponibilità residua nelle 5 ore"
+      },
+      "five_hour_reset": {
+        "name": "Ripristino del limite di 5 ore"
+      },
+      "five_hour_budget": {
+        "name": "Budget di utilizzo nelle 5 ore"
+      },
+      "weekly_usage": {
+        "name": "Utilizzo settimanale"
+      },
+      "weekly_remaining": {
+        "name": "Disponibilità residua settimanale"
+      },
+      "weekly_reset": {
+        "name": "Ripristino del limite settimanale"
+      },
+      "weekly_budget": {
+        "name": "Budget di utilizzo settimanale"
+      },
+      "weekly_pace": {
+        "name": "Ritmo di utilizzo settimanale"
+      },
+      "available_reset_credits": {
+        "name": "Ripristini disponibili"
+      },
+      "credit_balance": {
+        "name": "Saldo crediti"
+      },
+      "spend_used": {
+        "name": "Spesa utilizzata"
+      },
+      "spend_limit": {
+        "name": "Limite di spesa"
+      },
+      "spend_remaining": {
+        "name": "Spesa residua"
+      },
+      "spend_usage": {
+        "name": "Utilizzo del limite di spesa"
+      },
+      "spend_reset": {
+        "name": "Ripristino del limite di spesa"
+      },
+      "lifetime_tokens": {
+        "name": "Token totali"
+      },
+      "peak_daily_tokens": {
+        "name": "Picco giornaliero di token"
+      },
+      "current_streak_days": {
+        "name": "Serie attuale di giorni consecutivi"
+      },
+      "longest_streak_days": {
+        "name": "Serie più lunga di giorni consecutivi"
+      },
+      "total_threads": {
+        "name": "Conversazioni totali"
+      },
+      "longest_running_turn": {
+        "name": "Durata massima di un turno"
+      },
+      "fast_mode_usage": {
+        "name": "Utilizzo della modalità veloce"
+      },
+      "total_skills_used": {
+        "name": "Utilizzi totali delle abilità"
+      },
+      "unique_skills_used": {
+        "name": "Abilità distinte utilizzate"
+      },
+      "most_used_reasoning_effort": {
+        "name": "Livello di ragionamento più utilizzato"
+      },
+      "most_used_reasoning_effort_percentage": {
+        "name": "Quota del livello di ragionamento più utilizzato"
+      },
+      "dynamic_limit_usage": {
+        "name": "Utilizzo di {limit_name} ({duration})"
+      },
+      "dynamic_limit_remaining": {
+        "name": "Disponibilità residua di {limit_name} ({duration})"
+      },
+      "dynamic_limit_reset": {
+        "name": "Ripristino di {limit_name} ({duration})"
+      },
+      "dynamic_limit_budget": {
+        "name": "Budget di {limit_name} ({duration})"
+      },
+      "usage_last_success": {
+        "name": "Ultimo aggiornamento dell'utilizzo"
+      },
+      "profile_last_success": {
+        "name": "Ultimo aggiornamento del profilo"
+      },
+      "reset_details_last_success": {
+        "name": "Ultimo aggiornamento dei dettagli dei ripristini"
+      },
+      "workspace_discovery_last_success": {
+        "name": "Ultima rilevazione delle aree di lavoro"
+      }
+    },
+    "binary_sensor": {
+      "limit_reached": {
+        "name": "Limite di utilizzo raggiunto"
+      },
+      "credits_available": {
+        "name": "Crediti disponibili"
+      },
+      "credits_unlimited": {
+        "name": "Crediti illimitati"
+      },
+      "credits_overage_limit_reached": {
+        "name": "Limite di crediti aggiuntivi raggiunto"
+      },
+      "spend_limit_reached": {
+        "name": "Limite di spesa raggiunto"
+      }
+    }
+  }
+}
