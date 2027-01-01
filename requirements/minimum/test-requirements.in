@@ -2,5 +2,5 @@
 homeassistant==2026.11.2
 pytest==9.2.0
 pytest-asyncio==1.5.0
-ruff==0.17.6
+ruff==0.17.8
 uv==0.13.6
